@@ -97,9 +97,19 @@ const protectedResources = {
  * baseline. Every resource scope goes into extraScopesToConsent so the
  * very FIRST sign-in (wherever/whenever it happens) consents to all of them
  * in one shot — every later broker request for any spoke is then silent.
+ *
+ * prompt: 'select_account' — kiosk safety: this tab's cache is empty every
+ * time someone new walks up (sessionStorage, see above), but Entra ID's own
+ * SSO cookie may still be alive from whoever used this tablet last. Without
+ * this, clicking Sign-in could silently continue AS THAT PERSON with zero
+ * interaction. This forces Entra's account-chooser screen instead — still
+ * just one click for the same person (no password re-entry, the session is
+ * still valid), but it's now an explicit "continue as X, or use another
+ * account" choice rather than an invisible handoff.
  */
 const loginRequest = {
     scopes: ['User.Read'],
+    prompt: 'select_account',
     extraScopesToConsent: Object.keys(protectedResources)
         .filter((key) => key !== 'graphMe')
         .flatMap((key) => protectedResources[key].scopes),
