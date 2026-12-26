@@ -114,16 +114,21 @@ Still to test: one real sign-in with an Entra account, including a Graph request
 
 When deploying, set each app's real origin in `allowedReturnOrigins` (hub `authConfig.js`), and its API origin in `API_ORIGIN` (each spoke's `server.js`). The hub and spokes must be released together, because the hub now rejects requests without `app` and `state`.
 
-### Phase 2: Hub session
-- [ ] New `session.js`: create, read and delete `bf_sid`; read and update `bf_last_active`.
-- [ ] `authConfig.js`: set `cacheLocation` to `localStorage`, and add the cookie domain and allowed origins per environment.
-- [ ] `authRedirect.js`: apply the hub's rules above, and remove BroadcastChannel.
-- [ ] `broker.js`: return `sid`, `state` and the Graph token with the app token.
-- [ ] Upgrade MSAL. The page loads 2.31.0 from a CDN that is unsupported from v3 onward, so bundle the current version from npm. Do this as a separate change: v5 needs a dedicated redirect page.
+### Phase 2: Hub session (done, except the MSAL upgrade)
+- [x] New `session.js`: creates, reads and deletes `bf_sid`; reads and updates `bf_last_active`; watches for changes. Has no hub-specific code, so spokes can use the same file.
+- [x] `authConfig.js`: `cacheLocation` is `localStorage`.
+- [x] `authRedirect.js`: applies the hub's rules above. BroadcastChannel removed.
+- [x] `broker.js`: returns `sid` and the Graph token with the app token, and holds the token back if the session changed while it was being fetched.
+- [x] Leftover tokens from a closed browser or an idle session trigger a full Entra sign-out, not only a local clear.
+- [ ] Upgrade MSAL, as a separate change. The page loads 2.31.0 from a CDN that is unsupported from v3 onward, so bundle the current version from npm. v5 needs a dedicated redirect page.
 
-**Done when:** a second hub tab opens signed in, and deleting the cookie signs both out.
+**Do not deploy this without Phase 3.** Until spokes use `session.js`, they do not record activity or notice a sign-out in another app, so the hub can treat someone busy in a spoke as idle.
+
+When deploying, set `SESSION_COOKIE_DOMAIN` in `session.js` to the shared parent domain.
 
 ### Phase 3: Spoke session
+- [ ] Load `session.js` in each spoke.
+- [ ] `networkLog.js`: clear the log on sign-out, as the hub now does. It records tokens.
 - [ ] `spoke.js`: store everything under one `localStorage` key, add the session check and its triggers, and remove BroadcastChannel.
 - [ ] `spoke.js`: on arrival, discard the token if its `sid` no longer matches the cookie (the user logged out mid-redirect).
 - [ ] `spoke.js`: after two failed round trips, stop and show an error instead of looping.

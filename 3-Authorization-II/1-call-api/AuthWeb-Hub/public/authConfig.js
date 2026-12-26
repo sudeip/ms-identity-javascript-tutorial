@@ -22,25 +22,12 @@ const msalConfig = {
         postLogoutRedirectUri: '/',
     },
     cache: {
-        // sessionStorage: shared frontline-worker tablets, browser reused by
-        // many people back to back — this gets wiped the moment a tab
-        // closes, so a person who forgets to hit Sign-out at least can't hand
-        // the next person a session just by leaving a tab open indefinitely.
-        // (localStorage would persist across a tab close, or even a full
-        // browser restart if "reopen previous tabs" is on — worse for this
-        // scenario, even though it'd make multi-tab sharing more seamless.)
-        //
-        // Trade-off: each tab gets its OWN cache, even two tabs on AuthWeb's
-        // own origin — so a brand-new tab always makes at least one round
-        // trip here to re-establish itself. That round trip is still silent
-        // as long as Entra ID's own session cookie is alive (SSO doesn't
-        // depend on this setting at all — see the demo plan's notes on that).
-        // The real, reliable way a sign-out reaches every open tab is still
-        // the Sign-out button (logoutRedirect, killing that cookie) and the
-        // idle auto-logout (idleLogout.js) — not this cache setting, and not
-        // "close the whole browser", which a page can't force and isn't
-        // guaranteed to wipe this anyway if tab-restore is on.
-        cacheLocation: 'sessionStorage',
+        // localStorage, so every tab shares one sign-in. On its own that is
+        // unsafe on shared tablets, because it outlives the browser. So this
+        // cache only counts while the session cookie (session.js) is present
+        // and active: closing the browser or 15 idle minutes ends the session,
+        // and authRedirect.js then wipes this cache and signs out of Entra ID.
+        cacheLocation: 'localStorage',
         storeAuthStateInCookie: false, // set this to true if you have to support IE
     },
     system: {
@@ -114,14 +101,10 @@ const sharedResources = ['graphMe'];
  * very FIRST sign-in (wherever/whenever it happens) consents to all of them
  * in one shot — every later broker request for any spoke is then silent.
  *
- * prompt: 'select_account' — kiosk safety: this tab's cache is empty every
- * time someone new walks up (sessionStorage, see above), but Entra ID's own
- * SSO cookie may still be alive from whoever used this tablet last. Without
- * this, clicking Sign-in could silently continue AS THAT PERSON with zero
- * interaction. This forces Entra's account-chooser screen instead — still
- * just one click for the same person (no password re-entry, the session is
- * still valid), but it's now an explicit "continue as X, or use another
- * account" choice rather than an invisible handoff.
+ * prompt: 'select_account' — kiosk safety: Entra ID's own SSO cookie may still
+ * be alive from whoever used this tablet last. Without this, clicking Sign-in
+ * could silently continue AS THAT PERSON. This forces Entra's account chooser
+ * instead: still one click for the same person, but an explicit choice.
  */
 const loginRequest = {
     scopes: ['User.Read'],

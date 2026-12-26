@@ -35,9 +35,10 @@
     <p class="text-center text-muted kiosk-note">
         AuthWeb Hub is the only BlueFlames app with real Entra ID configuration — one client ID, one tenant, one map of
         which spoke app needs which scope (<code>authConfig.js</code>). Titan, Phoenix and Falcon hold none of that
-        themselves; they pass their small app id here and get a token back. Tokens live in <code>sessionStorage</code>
-        here only, cleared the moment a tab closes — <strong>Sign-out (End Shift)</strong> clears this session and signs
-        out of Entra ID itself, which every spoke's own sign-out also routes through.
+        themselves; they pass their small app id here and get a token back. One sign-in is
+        shared by every tab, and ends when the browser closes or after 15 minutes without activity. <strong>Sign-out (End
+        Shift)</strong> ends it straight away and signs out of Entra ID itself, which every spoke's own sign-out also
+        routes through.
     </p>
 
     <div id="broker-note" class="broker-note d-none"></div>
@@ -93,6 +94,7 @@
     <!-- Needs protectedResources (authConfig.js) + BLUEFLAMES_APPS (apps.js); must load before authRedirect.js, which references logNetworkEntry() directly. -->
     <script type="text/javascript" src="./networkLog.js"></script>
     <script type="text/javascript" src="./claimUtils.js"></script>
+    <script type="text/javascript" src="./session.js"></script>
     <!-- broker.js's functions (renderHubLanding, resolveBrokerRequest, ...) are referenced by authRedirect.js, so it must load first. -->
     <script type="text/javascript" src="./broker.js"></script>
     <script type="text/javascript" src="./authRedirect.js"></script>

@@ -19,7 +19,7 @@ function openHub(query) {
     const context = dom.getInternalVMContext();
     dom.window.console.error = () => {};
     const run = (code) => vm.runInContext(code, context);
-    ['apps.js', 'authConfig.js', 'claimUtils.js', 'broker.js'].forEach((file) => run(read(file)));
+    ['apps.js', 'authConfig.js', 'claimUtils.js', 'session.js', 'broker.js'].forEach((file) => run(read(file)));
     return { window: dom.window, run };
 }
 
@@ -87,7 +87,8 @@ describe('rendering', () => {
         const { window, run } = openHub('');
         const payload = '<img src=x onerror=alert(1)>';
         window.account = { username: payload, idTokenClaims: { name: payload, custom: payload } };
-        run('renderHubLanding({ account })');
+        window.currentAccount = () => window.account;
+        run('renderHubLanding()');
         expect(window.document.querySelector('img')).toBeNull();
         expect(window.document.getElementById('welcome-div').textContent).toContain(payload);
         expect(window.document.getElementById('table-body-div').textContent).toContain(payload);

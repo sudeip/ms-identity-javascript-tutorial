@@ -40,97 +40,165 @@ function defaultMsalNavigate(url, options) {
     return new Promise((resolve) => setTimeout(() => resolve(true), options.timeout));
 }
 
-// A fresh arrival carrying a broker request (?app=&return=&state=) is
-// stashed immediately, before any redirect can happen — query params don't
-// survive a loginRedirect() round trip to Entra ID and back, sessionStorage
-// does. An explicit ?signout=1 (from a spoke's "Sign-out" button/idle
-// timeout) is handled the same way: remembered, URL cleaned up, acted on
-// once handleRedirectPromise() below has had a chance to settle first.
-captureIncomingRequest();
+/**
+ * Which session (session.js) the MSAL cache belongs to: { sid, homeAccountId }.
+ * The cache lives in localStorage and can outlive the session, so an account
+ * counts as signed in only while this matches the session cookie.
+ */
+const HUB_SESSION_KEY = 'authweb.session';
 
-myMSALObj
-    .handleRedirectPromise()
-    .then((response) => {
+let leavingPage = false; // a redirect to Entra ID has started; ignore session changes until it lands
+
+function loadHubSession() {
+    try {
+        return JSON.parse(localStorage.getItem(HUB_SESSION_KEY)) || {};
+    } catch (error) {
+        return {};
+    }
+}
+
+/** The signed-in account, or null. Use this, never getAllAccounts() directly. */
+function currentAccount() {
+    const { sid, homeAccountId } = loadHubSession();
+    if (!sid || sid !== getActiveSessionId()) return null;
+    return myMSALObj.getAllAccounts().find((account) => account.homeAccountId === homeAccountId) || null;
+}
+
+/** Clears MSAL's cache through its own logout, but without navigating to Entra ID. */
+function clearMsalCache(account) {
+    return myMSALObj.logoutRedirect({ account, onRedirectNavigate: () => false });
+}
+
+/**
+ * Called when Entra ID returns a signed-in account. The same user keeps their
+ * session; anyone else gets a new one, which makes every spoke drop the
+ * previous user's tokens.
+ */
+async function adoptAccount(account) {
+    const existing = currentAccount();
+    if (!existing || existing.homeAccountId !== account.homeAccountId) {
+        const sid = crypto.randomUUID();
+        localStorage.setItem(HUB_SESSION_KEY, JSON.stringify({ sid, homeAccountId: account.homeAccountId }));
+        if (!startSession(sid)) {
+            localStorage.removeItem(HUB_SESSION_KEY);
+            await clearMsalCache();
+            throw new Error('This browser blocked the sign-in cookie. Allow cookies for this site and try again.');
+        }
+    }
+    for (const other of myMSALObj.getAllAccounts()) {
+        if (other.homeAccountId !== account.homeAccountId) await clearMsalCache(other);
+    }
+}
+
+async function startHub() {
+    // Stashed before any redirect can happen: query params don't survive a
+    // round trip to Entra ID and back, sessionStorage does.
+    captureIncomingRequest();
+
+    try {
+        const response = await myMSALObj.handleRedirectPromise();
         if (takeSignoutRequest()) {
-            signOut();
+            await signOut();
             return;
         }
+        if (response && response.account) await adoptAccount(response.account);
 
+        if (!currentAccount()) {
+            // Tokens left over from a session that ended without a sign-out:
+            // the browser was closed, or the tablet sat idle. Entra ID may
+            // still remember that person, so do the full sign-out. A waiting
+            // app's request is kept and resumes after the next sign-in.
+            if (myMSALObj.getAllAccounts().length > 0) {
+                await signOut();
+                return;
+            }
+            endSession();
+        }
+
+        // Either a fresh request, or one that was waiting on the sign-in or
+        // step-up that just completed.
         const pending = takePendingBrokerRequest();
         if (pending) {
-            // Either a fresh loginRedirect (first-ever sign-in) or an
-            // acquireTokenRedirect (interaction-required fallback) just
-            // completed — resume exactly the broker request that triggered it.
-            resolveBrokerRequest(pending);
-            return;
+            await resolveBrokerRequest(pending);
+        } else {
+            renderHubLanding();
         }
-
-        renderHubLanding({ account: (response && response.account) || myMSALObj.getAllAccounts()[0] });
-    })
-    .catch((error) => {
+    } catch (error) {
         console.error(error);
         const pending = takePendingBrokerRequest();
         if (pending) {
             sendErrorBack(pending, error.errorMessage || error.message || 'Sign-in failed');
             return;
         }
-        renderHubLanding({});
-    });
+        renderHubLanding();
+    }
 
-function signIn() {
-    myMSALObj.loginRedirect(loginRequest);
+    watchSession(handleSessionChange);
 }
 
-function signOut() {
-    /**
-     * Kiosk / shared-device hardening carried over unchanged from the
-     * per-spoke design: this navigates the whole page through Entra ID's own
-     * end_session endpoint, clearing the AAD session cookie itself — not
-     * just AuthWeb's own token cache. Since AuthWeb is now the ONLY place
-     * that ever holds a real MSAL cache, signing out here is enough to end
-     * the session everywhere — no spoke needs (or is able) to do its own
-     * separate sign-out against Entra ID.
-     */
-    broadcastAuthWebSignedOut(); // see below — tells any sibling AuthWeb tab before this one navigates away
-    const account = myMSALObj.getAllAccounts()[0];
-    myMSALObj.logoutRedirect({
-        account,
-        postLogoutRedirectUri: '/',
-        logoutHint: account ? account.username : undefined,
+/** The session started, ended or changed in another tab or app, or went idle. */
+async function handleSessionChange() {
+    if (leavingPage) return;
+    if (getSessionState() === 'idle') {
+        await signOut();
+        return;
+    }
+    if (!currentAccount()) {
+        await clearMsalCache();
+        const waiting = takePendingBrokerRequest();
+        if (waiting) askToSignIn(waiting);
+        else renderHubLanding();
+        return;
+    }
+    const pending = takePendingBrokerRequest();
+    if (pending) {
+        await resolveBrokerRequest(pending); // this tab was waiting for a sign-in that happened elsewhere
+    } else {
+        renderHubLanding();
+    }
+}
+
+function signIn() {
+    leavingPage = true;
+    myMSALObj.loginRedirect(loginRequest).catch((error) => {
+        console.error(error);
+        leavingPage = false;
     });
 }
 
 /**
- * Cross-tab reactivity via BroadcastChannel, not the 'storage' event: with
- * sessionStorage (see authConfig.js), each tab's cache is its own — a
- * 'storage' event never fires between separate tabs for sessionStorage, only
- * for localStorage. BroadcastChannel is a plain live pub/sub signal between
- * browsing contexts of the SAME origin, independent of storage type, so it's
- * used here purely as a "sign-out just happened" notice — no session data
- * rides along, sibling tabs just re-check their own (now-empty) account list.
- * Only reaches tabs on AuthWeb's OWN origin — a spoke's tab is a different
- * origin entirely and has its own separate channel (see its spoke.js).
+ * Ends the session everywhere. Order matters: the cookie goes first, so every
+ * app is signed out even if this tab is closed before Entra ID responds. Then
+ * MSAL clears its cache and the page goes through Entra ID's own sign-out,
+ * which ends the Entra ID session too.
  */
-const authWebChannel = 'BroadcastChannel' in window ? new BroadcastChannel('blueflames-authweb') : null;
-
-function broadcastAuthWebSignedOut() {
-    if (authWebChannel) authWebChannel.postMessage({ type: 'signed-out' });
+async function signOut() {
+    leavingPage = true;
+    const { homeAccountId } = loadHubSession();
+    const account = myMSALObj.getAllAccounts().find((candidate) => candidate.homeAccountId === homeAccountId);
+    endSession();
+    localStorage.removeItem(HUB_SESSION_KEY);
+    clearNetworkLog(); // it records tokens, and would otherwise be there for the next person on this tablet
+    try {
+        // No `account` option: that makes MSAL clear every cached account, not just one.
+        await myMSALObj.logoutRedirect({
+            postLogoutRedirectUri: '/',
+            logoutHint: account ? account.username : undefined,
+        });
+    } catch (error) {
+        // Most likely offline. The cache is already cleared, so this device is signed out regardless.
+        console.error(error);
+        leavingPage = false;
+        renderHubLanding();
+    }
 }
 
-if (authWebChannel) {
-    authWebChannel.onmessage = (event) => {
-        if (event.data && event.data.type !== 'signed-out') return;
+// The Back button can restore this page exactly as it was, still showing the
+// previous user. Reload so it re-checks the session.
+window.addEventListener('pageshow', (event) => {
+    if (event.persisted) window.location.reload();
+});
 
-        // This tab's OWN sessionStorage is untouched by the OTHER tab's
-        // sign-out (that's the whole reason sessionStorage needs this
-        // broadcast at all) — it may still show a cached account. Re-running
-        // the real sign-out here (rather than just re-rendering) actually
-        // clears THIS tab's cache too, via the same proven logoutRedirect()
-        // path, instead of reaching into MSAL's internal storage format by
-        // hand. Entra ID's session is already gone, so this completes fast
-        // with no visible login form either way.
-        if (myMSALObj.getAllAccounts().length > 0) {
-            signOut();
-        }
-    };
-}
+// MSAL's silent renewal can load this page in a hidden iframe, where the parent
+// page reads the result. That copy must not act on anything itself.
+if (window.parent === window) startHub();

@@ -122,13 +122,19 @@ function buildReplyUrl(request, reply) {
     return url.toString();
 }
 
-function sendTokenBack(request, result) {
+/** @param {Object|null} graphResult - sent along so the spoke needs no second round trip for the user's profile */
+function sendTokenBack(request, result, graphResult) {
     const replyUrl = buildReplyUrl(request, {
+        sid: getActiveSessionId(),
         authweb_token: result.accessToken,
         resource: request.resourceKey,
         idToken: result.idToken || '',
         username: (result.account && result.account.username) || '',
         expiresOn: result.expiresOn ? String(result.expiresOn.getTime()) : '',
+        ...(graphResult && {
+            graph_token: graphResult.accessToken,
+            graph_expiresOn: graphResult.expiresOn ? String(graphResult.expiresOn.getTime()) : '',
+        }),
     });
     console.log(`[AuthWeb] Handing "${request.resourceKey}" token back to ${new URL(replyUrl).origin}`);
     window.location.replace(replyUrl);
@@ -143,8 +149,8 @@ function sendErrorBack(request, message) {
  *   - hands a token straight back (silent success), or
  *   - navigates away (to sign in, or to step up for consent/MFA) — in which
  *     case authRedirect.js resumes this same call after the round trip, or
- *   - shows AuthWeb's own landing page with a Sign-in button, if nobody has
- *     ever signed in on this origin in this browser session yet.
+ *   - shows AuthWeb's own landing page with a Sign-in button, if nobody is
+ *     signed in.
  */
 async function resolveBrokerRequest(request) {
     const { resourceKey } = request;
@@ -154,21 +160,30 @@ async function resolveBrokerRequest(request) {
         return;
     }
 
-    const account = myMSALObj.getAllAccounts()[0];
+    const account = currentAccount();
     if (!account) {
-        sessionStorage.setItem(BROKER_PENDING_KEY, JSON.stringify(request));
-        renderHubLanding({ brokeringFor: resourceKey });
+        askToSignIn(request);
         return;
     }
+    const sessionId = getActiveSessionId();
 
     try {
         const result = await myMSALObj.acquireTokenSilent({ scopes: resource.scopes, account });
+        const graphResult = resourceKey === 'graphMe' ? null : await acquireGraphToken(account);
+
+        // Someone may have signed out, or switched user, in another tab meanwhile.
+        if (getActiveSessionId() !== sessionId) {
+            askToSignIn(request);
+            return;
+        }
         console.log(`[AuthWeb] Silent token acquired for "${resourceKey}".`);
-        sendTokenBack(request, result);
+        touchSession();
+        sendTokenBack(request, result, graphResult);
     } catch (error) {
         if (error instanceof msal.InteractionRequiredAuthError) {
             console.warn(`[AuthWeb] Silent acquisition needs interaction — redirecting to Entra ID: ${error.errorMessage}`);
             sessionStorage.setItem(BROKER_PENDING_KEY, JSON.stringify(request));
+            leavingPage = true;
             myMSALObj.acquireTokenRedirect({ scopes: resource.scopes, account });
             return;
         }
@@ -176,8 +191,24 @@ async function resolveBrokerRequest(request) {
     }
 }
 
+/** Best effort: the profile is optional, so a failure here must not block the app's own token. */
+async function acquireGraphToken(account) {
+    try {
+        return await myMSALObj.acquireTokenSilent({ scopes: protectedResources.graphMe.scopes, account });
+    } catch (error) {
+        console.warn('[AuthWeb] No Graph token this time:', error.errorMessage || error.message);
+        return null;
+    }
+}
+
+/** Keeps the request, so it resumes as soon as someone signs in — here or in another tab. */
+function askToSignIn(request) {
+    sessionStorage.setItem(BROKER_PENDING_KEY, JSON.stringify(request));
+    renderHubLanding({ brokeringFor: request.resourceKey });
+}
+
 /** Renders AuthWeb Hub's own landing page — direct visits, and the "please sign in" state mid-broker-request. */
-function renderHubLanding({ account, brokeringFor }) {
+function renderHubLanding({ brokeringFor } = {}) {
     const signInBtn = document.getElementById('signIn');
     const signOutBtn = document.getElementById('signOut');
     const welcomeEl = document.getElementById('welcome-div');
@@ -185,7 +216,7 @@ function renderHubLanding({ account, brokeringFor }) {
     const brokerNoteEl = document.getElementById('broker-note');
     const idTokenPanel = document.getElementById('id-token-panel');
 
-    const activeAccount = account || myMSALObj.getAllAccounts()[0];
+    const activeAccount = currentAccount();
 
     if (brokeringFor) {
         const app = Object.values(BLUEFLAMES_APPS).find((a) => a.resourceKey === brokeringFor);
