@@ -27,11 +27,11 @@
     <nav class="navbar navbar-expand-sm navbar-dark navbarStyle" id="app-navbar">
         <!-- href intentionally omitted: this is a single-page app, so a real navigation here would
              re-trigger idleLogout.js's pagehide handler and wipe the session for no reason -->
-        <a class="navbar-brand" href="#" onclick="return false;" id="app-navbar-brand"></a>
+        <a class="navbar-brand" href="#" id="app-navbar-brand"></a>
         <div class="navbar-collapse justify-content-end">
             <span id="cross-app-links"></span>
-            <button type="button" id="signIn" class="btn btn-secondary" onclick="getTokenForResource(THIS_APP.resourceKey, 'own')">Sign-in</button>
-            <button type="button" id="signOut" class="btn btn-danger d-none" onclick="signOutOfSpoke()">🔒 Sign-out (End Shift)</button>
+            <button type="button" id="signIn" class="btn btn-secondary">Sign-in</button>
+            <button type="button" id="signOut" class="btn btn-danger d-none">🔒 Sign-out (End Shift)</button>
         </div>
     </nav>
     <p class="text-center text-muted kiosk-note" id="kiosk-note"></p>
@@ -121,7 +121,7 @@
     <div class="blueflames-card network-log-card">
         <div class="network-log-header">
             <h6 class="mb-0">🌐 Network Log — requests to this app's API &amp; AuthWeb Hub</h6>
-            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="clearNetworkLog()">Clear</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="clear-network-log">Clear</button>
         </div>
         <p class="text-muted small mb-2">Click a row to expand it — shows the exact query params or POST body sent, and the response received.</p>
         <div id="network-log-entries"></div>

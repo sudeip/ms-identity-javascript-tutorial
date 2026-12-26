@@ -79,17 +79,25 @@ function renderClaimsInto(containerEl, payload) {
 
     containerEl.classList.remove('text-muted');
     const claims = createClaimsTable(payload);
-    const rows = Object.keys(claims)
-        .map((key) => {
-            const [claim, value, description] = claims[key];
-            return `<tr><td>${claim}</td><td>${value}</td><td>${description}</td></tr>`;
-        })
-        .join('');
-    containerEl.innerHTML =
-        `<table class="table table-striped table-sm claims-table">
-            <thead><tr><th>Claim Type</th><th>Value</th><th>Description</th></tr></thead>
-            <tbody>${rows}</tbody>
-        </table>`;
+    const table = document.createElement('table');
+    table.className = 'table table-striped table-sm claims-table';
+
+    const headerRow = table.createTHead().insertRow();
+    ['Claim Type', 'Value', 'Description'].forEach((heading) => {
+        const th = document.createElement('th');
+        th.textContent = heading;
+        headerRow.appendChild(th);
+    });
+
+    // textContent, never innerHTML: claims are untrusted text.
+    const tableBodyEl = table.createTBody();
+    Object.values(claims).forEach((claim) => {
+        const row = tableBodyEl.insertRow();
+        claim.forEach((text) => {
+            row.insertCell().textContent = text;
+        });
+    });
+    containerEl.replaceChildren(table);
 }
 
 function renderLoading(app, label) {
@@ -171,6 +179,13 @@ async function callBlueFlamesApp(app) {
 
 document.getElementById('own-btn').addEventListener('click', () => callBlueFlamesApp('own'));
 document.getElementById('graph-btn').addEventListener('click', () => callBlueFlamesApp('graph'));
+
+// Wired here, not with onclick attributes: the Content Security Policy
+// (server.js) blocks inline handlers.
+document.getElementById('app-navbar-brand').addEventListener('click', (event) => event.preventDefault());
+signInButton.addEventListener('click', () => getTokenForResource(THIS_APP.resourceKey, 'own'));
+signOutButton.addEventListener('click', () => signOutOfSpoke());
+document.getElementById('clear-network-log').addEventListener('click', () => clearNetworkLog());
 
 /**
  * Page-load bootstrap — resumes from a round trip to AuthWeb Hub, or kicks

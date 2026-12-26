@@ -6,8 +6,12 @@
  * A spoke never holds Entra config of its own — every time it needs a token
  * it sends the whole browser here:
  *
- *   GET /?app=<id>&return=<spoke's own origin>       (a spoke's own API)
- *   GET /?resource=graphMe&return=<spoke's own origin>  (Microsoft Graph)
+ *   GET /?app=<id>&return=<spoke's own URL>&state=<random>                    (a spoke's own API)
+ *   GET /?app=<id>&resource=graphMe&return=<spoke's own URL>&state=<random>   (Microsoft Graph)
+ *
+ * `return` must be on the origin registered for that app (authConfig.js's
+ * allowedReturnOrigins), and `state` is echoed back untouched so the spoke can
+ * tell a reply to its own request from a forged link.
  *
  * This page then:
  *   1. tries to resolve that request SILENTLY against AuthWeb's own session
@@ -21,22 +25,43 @@
  *      and why this simpler option is fine for AuthWeb Hub's job here).
  */
 
-const BROKER_PENDING_KEY = 'authweb.broker.pending'; // { resourceKey, returnUrl }
+const BROKER_PENDING_KEY = 'authweb.broker.pending'; // { appKey, resourceKey, returnUrl, state }
 const BROKER_SIGNOUT_KEY = 'authweb.broker.signout'; // '1' | absent
 
-/** Reads ?app=/?resource=&return= off the CURRENT URL (not sessionStorage) — only meaningful on a fresh, non-redirect arrival. */
-function parseIncomingBrokerRequest() {
-    const params = new URLSearchParams(window.location.search);
-    const returnUrl = params.get('return');
-    if (!returnUrl) return null;
-
-    const resourceParam = params.get('resource');
-    if (resourceParam) return { resourceKey: resourceParam, returnUrl };
-
-    const appId = Number(params.get('app'));
-    const entry = BLUEFLAMES_APPS_BY_ID[appId];
-    return entry ? { resourceKey: entry.resourceKey, returnUrl } : null;
+/**
+ * Checks a broker request against the allow-list. Applied when a request
+ * arrives AND again right before anything is sent back.
+ */
+function isAllowedBrokerRequest(request) {
+    if (!request || !Object.hasOwn(allowedReturnOrigins, request.appKey)) return false;
+    if (request.resourceKey !== request.appKey && !sharedResources.includes(request.resourceKey)) return false;
+    if (!/^[A-Za-z0-9_-]{16,128}$/.test(request.state || '')) return false;
+    try {
+        // Compare parsed origins, never string prefixes: "http://localhost:3000.evil.example" must not pass.
+        return new URL(request.returnUrl).origin === allowedReturnOrigins[request.appKey];
+    } catch (error) {
+        return false; // not an absolute URL
+    }
 }
+
+/**
+ * Reads a broker request off the CURRENT URL — only meaningful on a fresh, non-redirect arrival.
+ * @returns {Object|null} null if this isn't an allowed broker request
+ */
+function parseIncomingBrokerRequest(params) {
+    const app = BLUEFLAMES_APPS_BY_ID[Number(params.get('app'))];
+    if (!app) return null;
+
+    const request = {
+        appKey: app.resourceKey,
+        resourceKey: params.get('resource') || app.resourceKey,
+        returnUrl: params.get('return'),
+        state: params.get('state'),
+    };
+    return isAllowedBrokerRequest(request) ? request : null;
+}
+
+let brokerRequestRejected = false; // shown on the landing page — never redirected anywhere
 
 /**
  * Stashes a fresh arrival's broker/signout request (if any) into
@@ -48,9 +73,15 @@ function captureIncomingRequest() {
     const params = new URLSearchParams(window.location.search);
     let handled = false;
 
-    const request = parseIncomingBrokerRequest();
-    if (request) {
-        sessionStorage.setItem(BROKER_PENDING_KEY, JSON.stringify(request));
+    if (params.has('return')) {
+        const request = parseIncomingBrokerRequest(params);
+        if (request) {
+            sessionStorage.setItem(BROKER_PENDING_KEY, JSON.stringify(request));
+        } else {
+            console.error('[AuthWeb] Rejected a token request that does not match a registered app.');
+            sessionStorage.removeItem(BROKER_PENDING_KEY);
+            brokerRequestRejected = true;
+        }
         handled = true;
     }
 
@@ -81,24 +112,30 @@ function takeSignoutRequest() {
     return true;
 }
 
-function sendTokenBack(returnUrl, resourceKey, result) {
-    const fragment = new URLSearchParams({
+/** Builds the URL that carries a reply back to a spoke. Throws rather than ever building one for an unregistered origin. */
+function buildReplyUrl(request, reply) {
+    if (!isAllowedBrokerRequest(request)) {
+        throw new Error('Refusing to reply to an unregistered return URL');
+    }
+    const url = new URL(request.returnUrl);
+    url.hash = new URLSearchParams({ ...reply, state: request.state }).toString();
+    return url.toString();
+}
+
+function sendTokenBack(request, result) {
+    const replyUrl = buildReplyUrl(request, {
         authweb_token: result.accessToken,
-        resource: resourceKey,
+        resource: request.resourceKey,
         idToken: result.idToken || '',
         username: (result.account && result.account.username) || '',
         expiresOn: result.expiresOn ? String(result.expiresOn.getTime()) : '',
     });
-    const url = new URL(returnUrl);
-    url.hash = fragment.toString();
-    console.log(`[AuthWeb] Handing "${resourceKey}" token back to ${url.origin}`);
-    window.location.replace(url.toString());
+    console.log(`[AuthWeb] Handing "${request.resourceKey}" token back to ${new URL(replyUrl).origin}`);
+    window.location.replace(replyUrl);
 }
 
-function sendErrorBack(returnUrl, message) {
-    const url = new URL(returnUrl);
-    url.hash = new URLSearchParams({ authweb_error: message }).toString();
-    window.location.replace(url.toString());
+function sendErrorBack(request, message) {
+    window.location.replace(buildReplyUrl(request, { authweb_error: message }));
 }
 
 /**
@@ -109,16 +146,17 @@ function sendErrorBack(returnUrl, message) {
  *   - shows AuthWeb's own landing page with a Sign-in button, if nobody has
  *     ever signed in on this origin in this browser session yet.
  */
-async function resolveBrokerRequest(resourceKey, returnUrl) {
+async function resolveBrokerRequest(request) {
+    const { resourceKey } = request;
     const resource = protectedResources[resourceKey];
     if (!resource) {
-        sendErrorBack(returnUrl, `AuthWeb doesn't know resource "${resourceKey}"`);
+        sendErrorBack(request, `AuthWeb doesn't know resource "${resourceKey}"`);
         return;
     }
 
     const account = myMSALObj.getAllAccounts()[0];
     if (!account) {
-        sessionStorage.setItem(BROKER_PENDING_KEY, JSON.stringify({ resourceKey, returnUrl }));
+        sessionStorage.setItem(BROKER_PENDING_KEY, JSON.stringify(request));
         renderHubLanding({ brokeringFor: resourceKey });
         return;
     }
@@ -126,15 +164,15 @@ async function resolveBrokerRequest(resourceKey, returnUrl) {
     try {
         const result = await myMSALObj.acquireTokenSilent({ scopes: resource.scopes, account });
         console.log(`[AuthWeb] Silent token acquired for "${resourceKey}".`);
-        sendTokenBack(returnUrl, resourceKey, result);
+        sendTokenBack(request, result);
     } catch (error) {
         if (error instanceof msal.InteractionRequiredAuthError) {
             console.warn(`[AuthWeb] Silent acquisition needs interaction — redirecting to Entra ID: ${error.errorMessage}`);
-            sessionStorage.setItem(BROKER_PENDING_KEY, JSON.stringify({ resourceKey, returnUrl }));
+            sessionStorage.setItem(BROKER_PENDING_KEY, JSON.stringify(request));
             myMSALObj.acquireTokenRedirect({ scopes: resource.scopes, account });
             return;
         }
-        sendErrorBack(returnUrl, error.errorMessage || error.message);
+        sendErrorBack(request, error.errorMessage || error.message);
     }
 }
 
@@ -153,6 +191,9 @@ function renderHubLanding({ account, brokeringFor }) {
         const app = Object.values(BLUEFLAMES_APPS).find((a) => a.resourceKey === brokeringFor);
         brokerNoteEl.textContent = `A BlueFlames app (${app ? app.name : brokeringFor}) is waiting for a token — sign in to continue.`;
         brokerNoteEl.classList.remove('d-none');
+    } else if (brokerRequestRejected) {
+        brokerNoteEl.textContent = 'This sign-in link was rejected because it did not come from a registered BlueFlames app. Open the app directly instead.';
+        brokerNoteEl.classList.remove('d-none');
     } else {
         brokerNoteEl.classList.add('d-none');
     }
@@ -162,7 +203,7 @@ function renderHubLanding({ account, brokeringFor }) {
         signOutBtn.classList.remove('d-none');
         titleEl.classList.add('d-none');
         welcomeEl.classList.remove('d-none');
-        welcomeEl.innerHTML = `Welcome ${activeAccount.username}! AuthWeb is holding your session — every BlueFlames app borrows a token from here.`;
+        welcomeEl.textContent = `Welcome ${activeAccount.username}! AuthWeb is holding your session — every BlueFlames app borrows a token from here.`;
         idTokenPanel.classList.remove('d-none');
         renderIdToken(activeAccount);
     } else {
@@ -177,14 +218,14 @@ function renderHubLanding({ account, brokeringFor }) {
 function renderIdToken(account) {
     const tableBody = document.getElementById('table-body-div');
     const tableDiv = document.getElementById('table-div');
-    tableBody.innerHTML = '';
+    tableBody.replaceChildren();
     tableDiv.classList.remove('d-none');
 
     const claims = createClaimsTable(account.idTokenClaims || {});
     Object.keys(claims).forEach((key) => {
         const row = tableBody.insertRow(0);
-        row.insertCell(0).innerHTML = claims[key][0];
-        row.insertCell(1).innerHTML = claims[key][1];
-        row.insertCell(2).innerHTML = claims[key][2];
+        claims[key].forEach((text) => {
+            row.insertCell().textContent = text;
+        });
     });
 }

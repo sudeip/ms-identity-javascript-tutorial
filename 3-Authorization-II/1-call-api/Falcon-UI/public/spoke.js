@@ -5,7 +5,7 @@
  * AuthWeb Hub's URL (authConfig.js).
  *
  * Every time this app needs a token — first load, or a cached one expired —
- * it sends the WHOLE BROWSER to AuthWeb: /?app=<id>&return=<here>. AuthWeb
+ * it sends the WHOLE BROWSER to AuthWeb: /?app=<id>&return=<here>&state=<random>. AuthWeb
  * checks its own cache (or signs the user in if truly nobody has yet), then
  * bounces straight back with the token in the URL fragment (#authweb_token=
  * ...) — never sent to any server, never logged, gone from the address bar
@@ -32,6 +32,7 @@
 
 const SPOKE_TOKEN_KEY = 'blueflames.spoke.tokens'; // { [resourceKey]: { accessToken, idToken, username, expiresOn } }
 const SPOKE_PENDING_TAB_KEY = 'blueflames.spoke.pendingTab'; // 'own' | 'graph' — which tab to resume into after a round trip
+const SPOKE_PENDING_REQUEST_KEY = 'blueflames.spoke.pendingRequest'; // { state, resourceKey } — the one reply this tab is waiting for
 
 function loadSpokeTokens() {
     try {
@@ -63,20 +64,44 @@ function isSignedIn() {
     return Object.keys(loadSpokeTokens()).length > 0;
 }
 
+/** 128 random bits, as hex. Works without HTTPS, unlike crypto.randomUUID(). */
+function createState() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 /** Sends the browser to AuthWeb Hub to resolve a token for `resourceKey`, remembering which tab to resume into on return. */
 function goToAuthWebForToken(resourceKey, resumeTab) {
     sessionStorage.setItem(SPOKE_PENDING_TAB_KEY, resumeTab);
-    const returnUrl = window.location.origin + '/';
-    const requestParam = resourceKey === THIS_APP.resourceKey ? `app=${THIS_APP.id}` : `resource=${encodeURIComponent(resourceKey)}`;
+    const state = createState();
+    sessionStorage.setItem(SPOKE_PENDING_REQUEST_KEY, JSON.stringify({ state, resourceKey }));
+
+    const params = new URLSearchParams({ app: THIS_APP.id, return: window.location.origin + '/', state });
+    if (resourceKey !== THIS_APP.resourceKey) params.set('resource', resourceKey);
+    const requestUrl = `${AUTHWEB_HUB_URL}/?${params}`;
     if (typeof logNetworkEntry === 'function') {
-        logNetworkEntry({ type: 'redirect', method: 'GET', url: `${AUTHWEB_HUB_URL}/?${requestParam}&return=${returnUrl}` });
+        logNetworkEntry({ type: 'redirect', method: 'GET', url: requestUrl });
     }
-    window.location.assign(`${AUTHWEB_HUB_URL}/?${requestParam}&return=${encodeURIComponent(returnUrl)}`);
+    window.location.assign(requestUrl);
+}
+
+/** Returns the request this tab is waiting on, and forgets it: each `state` is good for one reply only. */
+function takePendingRequest() {
+    const raw = sessionStorage.getItem(SPOKE_PENDING_REQUEST_KEY);
+    sessionStorage.removeItem(SPOKE_PENDING_REQUEST_KEY);
+    try {
+        return JSON.parse(raw);
+    } catch (error) {
+        return null;
+    }
 }
 
 /**
  * Reads a token AuthWeb just handed back in the URL fragment, if any —
  * caches it and scrubs the fragment from the visible URL either way.
+ *
+ * Anyone can write a link with a fragment, so a reply counts only if it
+ * carries the `state` this tab just generated. Otherwise a crafted link could
+ * sign this browser in with someone else's token.
  * @returns {{resourceKey:string, entry:Object}|{error:string}|null}
  */
 function consumeIncomingToken() {
@@ -86,15 +111,21 @@ function consumeIncomingToken() {
     history.replaceState({}, '', window.location.pathname + window.location.search);
 
     const error = hash.get('authweb_error');
+    const accessToken = hash.get('authweb_token');
+    if (!error && !accessToken) return null;
+
+    const pending = takePendingRequest();
+    if (!pending || !pending.state || pending.state !== hash.get('state')) {
+        console.error('[AuthWeb] Ignored a sign-in response this tab did not ask for.');
+        return { error: 'This sign-in response was not requested by this tab. Select Sign-in to try again.' };
+    }
+
     if (error) {
         console.error('[AuthWeb] Broker returned an error:', error);
         return { error };
     }
 
-    const accessToken = hash.get('authweb_token');
-    if (!accessToken) return null;
-
-    const resourceKey = hash.get('resource');
+    const { resourceKey } = pending; // what we asked for, not what the URL claims
     const entry = {
         accessToken,
         idToken: hash.get('idToken') || null,
@@ -121,6 +152,7 @@ function getTokenForResource(resourceKey, resumeTab) {
 function signOutOfSpoke() {
     sessionStorage.removeItem(SPOKE_TOKEN_KEY);
     sessionStorage.removeItem(SPOKE_PENDING_TAB_KEY);
+    sessionStorage.removeItem(SPOKE_PENDING_REQUEST_KEY);
     broadcastSpokeSignedOut(); // tells any sibling tab of THIS spoke app before navigating away — see below
     // Routes through AuthWeb's own sign-out, which reaches the Entra ID
     // session cookie itself (not just this tab's copy) — same "End Shift"

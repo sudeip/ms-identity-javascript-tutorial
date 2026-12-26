@@ -25,11 +25,11 @@
         it's resolved one, usually invisibly. A direct visit here (no
         app/return in the URL) just shows AuthWeb's own sign-in state below.
     -->
-    <nav class="navbar navbar-expand-sm navbar-dark navbarStyle" id="app-navbar" style="background: linear-gradient(90deg, #0d6efd, #6610f2);">
-        <a class="navbar-brand" href="#" onclick="return false;" id="app-navbar-brand">🔑 AuthWeb Hub</a>
+    <nav class="navbar navbar-expand-sm navbar-dark navbarStyle" id="app-navbar">
+        <a class="navbar-brand" href="#" id="app-navbar-brand">🔑 AuthWeb Hub</a>
         <div class="navbar-collapse justify-content-end">
-            <button type="button" id="signIn" class="btn btn-secondary" onclick="signIn()">Sign-in</button>
-            <button type="button" id="signOut" class="btn btn-danger d-none" onclick="signOut()">🔒 Sign-out (End Shift)</button>
+            <button type="button" id="signIn" class="btn btn-secondary">Sign-in</button>
+            <button type="button" id="signOut" class="btn btn-danger d-none">🔒 Sign-out (End Shift)</button>
         </div>
     </nav>
     <p class="text-center text-muted kiosk-note">
@@ -71,7 +71,7 @@
     <div class="blueflames-card network-log-card">
         <div class="network-log-header">
             <h6 class="mb-0">🌐 Network Log — requests to Entra ID</h6>
-            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="clearNetworkLog()">Clear</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="clear-network-log">Clear</button>
         </div>
         <p class="text-muted small mb-2">Click a row to expand it — shows the exact query params or POST body sent, and the response received.</p>
         <div id="network-log-entries"></div>
@@ -97,17 +97,6 @@
     <script type="text/javascript" src="./broker.js"></script>
     <script type="text/javascript" src="./authRedirect.js"></script>
 
-    <script type="text/javascript">
-        // Populate the "open a spoke app" links from apps.js — nothing here is per-app hardcoded.
-        const spokeLinksEl = document.getElementById('spoke-links');
-        Object.values(BLUEFLAMES_APPS).forEach((app) => {
-            const link = document.createElement('a');
-            link.href = `http://localhost:${app.port}/`;
-            link.className = 'spoke-link';
-            link.style.background = `linear-gradient(90deg, ${app.colorStart}, ${app.colorEnd})`;
-            link.textContent = `${app.icon} Open ${app.name} →`;
-            spokeLinksEl.appendChild(link);
-        });
-    </script>
+    <script type="text/javascript" src="./landing.js"></script>
 </body>
 </html>

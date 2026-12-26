@@ -10,6 +10,27 @@ const app = express();
 // Configure morgan module to log all requests.
 app.use(morgan('dev'));
 
+// Content Security Policy: only the scripts listed here can run, so injected
+// markup cannot execute code or send tokens elsewhere.
+// frame-src/frame-ancestors allow 'self' and Entra ID because MSAL's silent
+// renewal can load Entra in a hidden iframe that redirects back to this page.
+const contentSecurityPolicy = [
+    "default-src 'none'",
+    "script-src 'self' https://alcdn.msauth.net/browser/2.31.0/js/msal-browser.js https://code.jquery.com/jquery-3.3.1.slim.min.js https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.6/dist/umd/popper.min.js https://cdn.jsdelivr.net/npm/bootstrap@5.2.2/dist/js/bootstrap.bundle.min.js",
+    "style-src 'self' https://cdn.jsdelivr.net/npm/bootstrap@5.2.2/dist/css/bootstrap.min.css",
+    "connect-src 'self' https://login.microsoftonline.com",
+    "frame-src 'self' https://login.microsoftonline.com",
+    "frame-ancestors 'self'",
+    "img-src 'self' data:",
+    "base-uri 'none'",
+    "form-action 'none'",
+].join('; ');
+
+app.use((req, res, next) => {
+    res.setHeader('Content-Security-Policy', contentSecurityPolicy);
+    next();
+});
+
 // Setup app folders.
 // no-store: this is an actively-edited demo — without this, a browser tab
 // left open across edits can silently keep serving a stale cached

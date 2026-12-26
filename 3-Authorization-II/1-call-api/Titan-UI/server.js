@@ -10,6 +10,27 @@ const app = express();
 // Configure morgan module to log all requests.
 app.use(morgan('dev'));
 
+// Where this app's own API lives (keep in step with apiEndpoint in public/apps.js).
+const API_ORIGIN = process.env.API_ORIGIN || 'http://localhost:6060';
+
+// Content Security Policy: only the scripts listed here can run, so injected
+// markup cannot execute code or send tokens elsewhere.
+const contentSecurityPolicy = [
+    "default-src 'none'",
+    "script-src 'self' https://code.jquery.com/jquery-3.3.1.slim.min.js https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.6/dist/umd/popper.min.js https://cdn.jsdelivr.net/npm/bootstrap@5.2.2/dist/js/bootstrap.bundle.min.js",
+    "style-src 'self' https://cdn.jsdelivr.net/npm/bootstrap@5.2.2/dist/css/bootstrap.min.css",
+    `connect-src 'self' ${API_ORIGIN} https://graph.microsoft.com`,
+    "frame-ancestors 'none'",
+    "img-src 'self' data:",
+    "base-uri 'none'",
+    "form-action 'none'",
+].join('; ');
+
+app.use((req, res, next) => {
+    res.setHeader('Content-Security-Policy', contentSecurityPolicy);
+    next();
+});
+
 // Setup app folders.
 // no-store: this is an actively-edited demo — without this, a browser tab
 // left open across edits can silently keep serving a stale cached

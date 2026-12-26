@@ -92,6 +92,22 @@ const protectedResources = {
 };
 
 /**
+ * Security boundary: the ONLY places AuthWeb will ever send a token, and which
+ * app each one belongs to. A token goes back only to the exact origin
+ * registered for the app that asked for it. Without this, a link such as
+ * /?app=1&return=https://evil.example would hand that site a signed-in user's
+ * token. Update these per environment; never use wildcards.
+ */
+const allowedReturnOrigins = {
+    titanApp: 'http://localhost:3000',
+    phoenixApp: 'http://localhost:4000',
+    falconApp: 'http://localhost:4500',
+};
+
+/** Resources any registered app may request, in addition to its own API. */
+const sharedResources = ['graphMe'];
+
+/**
  * AuthWeb itself never calls a protected API directly — its whole job is
  * brokering tokens for spokes — so its own sign-in only needs the OIDC
  * baseline. Every resource scope goes into extraScopesToConsent so the
@@ -121,5 +137,7 @@ if (typeof exports !== 'undefined') {
         msalConfig,
         loginRequest,
         protectedResources,
+        allowedReturnOrigins,
+        sharedResources,
     };
 }

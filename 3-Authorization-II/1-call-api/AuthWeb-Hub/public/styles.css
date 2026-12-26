@@ -321,3 +321,8 @@
     color: #fff;
 }
 
+
+/* In CSS, not a style attribute: the Content Security Policy blocks inline styles. */
+#app-navbar {
+    background: linear-gradient(90deg, #0d6efd, #6610f2);
+}

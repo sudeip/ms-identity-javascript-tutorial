@@ -12,7 +12,7 @@ function welcomeUser(username) {
     signOutButton.classList.remove('d-none');
     titleDiv.classList.add('d-none');
     welcomeDiv.classList.remove('d-none');
-    welcomeDiv.innerHTML = `Welcome ${username}!`;
+    welcomeDiv.textContent = `Welcome ${username}!`;
 
     // Reveal the BlueFlames app switcher demo once signed in (see switcher.js).
     if (typeof showBlueFlamesSection === 'function') {
@@ -32,17 +32,15 @@ function welcomeUser(username) {
  */
 function updateTable(idTokenClaims, idToken) {
     tableDiv.classList.remove('d-none');
-    tableBody.innerHTML = '';
+    tableBody.replaceChildren();
     const tokenClaims = createClaimsTable(idTokenClaims || {});
 
     Object.keys(tokenClaims).forEach((key) => {
         let row = tableBody.insertRow(0);
-        let cell1 = row.insertCell(0);
-        let cell2 = row.insertCell(1);
-        let cell3 = row.insertCell(2);
-        cell1.innerHTML = tokenClaims[key][0];
-        cell2.innerHTML = tokenClaims[key][1];
-        cell3.innerHTML = tokenClaims[key][2];
+        // textContent, never innerHTML: claims are untrusted text.
+        tokenClaims[key].forEach((text) => {
+            row.insertCell().textContent = text;
+        });
     });
 
     if (idTokenRawEl) {

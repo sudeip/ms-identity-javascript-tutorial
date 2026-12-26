@@ -39,7 +39,7 @@ their tokens from it and hold **no Entra ID configuration of their own**.
                         │  owns: client ID, tenant, every scope    │
                         └────────────────────┬─────────────────────┘
                                              │
-                    GET /?app=<id>&return=<spoke URL>    (spoke → Hub)
+                    GET /?app=<id>&return=<spoke URL>&state=<random>    (spoke → Hub)
                     location.replace back with #authweb_token=...    (Hub → spoke)
                                              │
         ┌────────────────────────────────────┼────────────────────────────────────┐
@@ -50,7 +50,7 @@ their tokens from it and hold **no Entra ID configuration of their own**.
  API-Titan (:6060)                   API-Phoenix (:5050)                  API-Falcon (:7070)
 ```
 
-Microsoft Graph (`User.Read`) goes through the Hub the same way, using `?resource=graphMe` in place of `?app=<id>`.
+Microsoft Graph (`User.Read`) goes through the Hub the same way, with `&resource=graphMe` added. The Hub replies only to the origin registered for that app (`allowedReturnOrigins` in its `authConfig.js`), and echoes `state` so the spoke can reject replies it did not ask for.
 
 ---
 
@@ -65,7 +65,7 @@ tab. Falcon then reads the fragment and writes the token into its own sessionSto
  Falcon tab (:4500)                AuthWeb Hub (same tab, :3900)                  Entra ID
  ──────────────────                ─────────────────────────────                  ────────
  1. no token cached
-    save pendingTab ──────────►  GET /?app=3&return=http://localhost:4500/
+    save pendingTab ──────────►  GET /?app=3&return=http://localhost:4500/&state=<random>
                                  2. save {falconApp, returnUrl} in Hub sessionStorage
                                     strip query string
                                  3. acquireTokenSilent(falcon scope) ─────────►  (only if refresh needed,
@@ -86,7 +86,7 @@ tab. Falcon then reads the fragment and writes the token into its own sessionSto
    and none cached, so it calls `getTokenForResource` → `goToAuthWebForToken`
    ([Falcon-UI/public/spoke.js](Falcon-UI/public/spoke.js)). Before leaving, it saves which tab
    to reopen afterwards (`blueflames.spoke.pendingTab` = `'own'` or `'graph'`), then navigates to
-   `http://localhost:3900/?app=3&return=http%3A%2F%2Flocalhost%3A4500%2F`.
+   `http://localhost:3900/?app=3&return=http%3A%2F%2Flocalhost%3A4500%2F&state=<random>`.
 
 2. **The Hub records the request.** `captureIncomingRequest()` in
    [AuthWeb-Hub/public/broker.js](AuthWeb-Hub/public/broker.js) runs before
@@ -282,8 +282,8 @@ AuthWeb Hub has no automated tests. Test it with the manual walkthrough below.
 | 3 | Finish sign-in | Back on `:3000`, signed in. `#authweb_token=…` appears briefly, then disappears from the address bar. Token info shows `aud = api://<titan-client-id>`. |
 | 4 | Click **Open Phoenix →** (or open `http://localhost:4000` in the same tab) | Brief flash through `:3900` and back. **No sign-in, no consent.** `aud = api://<phoenix-client-id>` |
 | 5 | Repeat for Falcon (`:4500`) | Same silent round trip, `aud = api://<falcon-client-id>` |
-| 6 | Click **🧑‍💼 Get My Profile (Graph)** on any spoke | Round trip with `?resource=graphMe`, profile data shown |
-| 7 | Open the spoke's **Network Log** card | Shows `GET http://localhost:3900/?app=<id>&return=…`. The Hub's own Network Log shows the real `/authorize` and `/token` calls to Entra. |
+| 6 | Click **🧑‍💼 Get My Profile (Graph)** on any spoke | Round trip with `&resource=graphMe`, profile data shown |
+| 7 | Open the spoke's **Network Log** card | Shows `GET http://localhost:3900/?app=<id>&return=…&state=…`. The Hub's own Network Log shows the real `/authorize` and `/token` calls to Entra. |
 | 8 | DevTools → Application → Session Storage on `:4500` | `blueflames.spoke.tokens` contains only `falconApp` (plus `graphMe` if requested). No refresh token. |
 | 9 | Click **Sign-out (End Shift)** on any spoke | Lands on the Hub, signed out. Visiting any spoke again shows the Hub's Sign-in button, not silent SSO. |
 | 10 | Open two Titan tabs, sign out in one | The other Titan tab clears immediately (`BroadcastChannel`). A Phoenix tab doesn't clear until its next round trip; this is expected. |
