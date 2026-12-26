@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 
 const read = (app, file) => fs.readFileSync(path.join(__dirname, '..', app, file), 'utf8');
+const bffFiles = ['app.js', 'routes/index.js', 'controllers/data.js', 'auth/requireGateway.js', 'requireGateway.test.js'];
 const spokeFiles = fs.readdirSync(path.join(__dirname, '../Titan-UI/public'));
 
 it.each(['session.js', 'apps.js', 'networkLog.js', 'claimUtils.js'])('%s is the same in AuthWeb and the spokes', (file) => {
@@ -19,4 +20,8 @@ it.each(['Phoenix-UI', 'Falcon-UI'])('%s has the same pages and tests as Titan-U
     [...spokeFiles.map((file) => `public/${file}`), 'security.test.js', 'session.test.js'].forEach((file) => {
         if (read(app, file) !== read('Titan-UI', file)) throw new Error(`${app}/${file} differs from Titan-UI`);
     });
+});
+
+it.each(['API-Phoenix', 'API-Falcon'])('%s has the same code as API-Titan, apart from authConfig.js', (app) => {
+    bffFiles.forEach((file) => expect(read(app, file)).toBe(read('API-Titan', file)));
 });

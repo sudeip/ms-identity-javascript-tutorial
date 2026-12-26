@@ -49,6 +49,10 @@
 
         <p class="text-muted">Get data from this app's own API, or your Microsoft Graph profile — both use the same signed-in session. Check the console for <code>[AuthWeb]</code> logs.</p>
 
+        <!-- Filled in from the app's /me endpoint (switcher.js). Hiding is only for tidiness: the gateway and BFF do the enforcing. -->
+        <p id="user-roles" class="fw-bold d-none"></p>
+        <div id="admin-panel" class="alert alert-warning d-none">🛠️ Admin tools — only admins of this app see this panel.</div>
+
         <div class="app-switcher-buttons">
             <button type="button" id="own-btn" class="btn btn-primary app-btn" data-app="own"></button>
             <button type="button" id="graph-btn" class="btn btn-outline-secondary app-btn" data-app="graph">🧑‍💼 Get My Profile (Graph)</button>

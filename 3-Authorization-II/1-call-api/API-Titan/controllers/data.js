@@ -1,25 +1,20 @@
-const { hasRequiredDelegatedPermissions } = require('../auth/permissionUtils');
+const { appName } = require('../authConfig');
 
-const authConfig = require('../authConfig');
+/** Shows who the gateway says is calling. */
+exports.getData = (req, res) => {
+    res.json({
+        app: appName,
+        message: `Hello from ${appName} BFF, via the gateway`,
+        user: req.user.id,
+        time: new Date().toISOString(),
+    });
+};
 
 /**
- * Returns a small payload identifying this API (Titan), so the BlueFlames
- * demo can show that the access token's 'aud' claim matches this app while
- * the caller's identity (from the token) stays the same across apps.
+ * What the signed-in user may do in this app, for showing and hiding UI. The
+ * gateway has already checked these roles. Fine-grained permissions from the
+ * database (such as which stores) belong here too, looked up by req.user.id.
  */
-exports.getData = (req, res, next) => {
-    if (hasRequiredDelegatedPermissions(req.authInfo, authConfig.protectedRoutes.data.delegatedPermissions.read)) {
-        try {
-            res.status(200).json({
-                app: 'Titan',
-                message: 'Hello from Titan API',
-                user: req.authInfo.preferred_username || req.authInfo.upn,
-                time: new Date().toISOString(),
-            });
-        } catch (error) {
-            next(error);
-        }
-    } else {
-        next(new Error('User does not have the required permissions'));
-    }
-}
+exports.getMe = (req, res) => {
+    res.json({ id: req.user.id, roles: req.user.roles });
+};

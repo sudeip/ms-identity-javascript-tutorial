@@ -1,0 +1,181 @@
+# Kong Gateway config: the only way in to the BFFs.
+#
+# For each call Kong checks the USER's token (issued for the app), then swaps it
+# for the APP's own token (issued for the BFF). See blueflames_gateway_plan.md.
+_format_version: "3.0"
+
+consumers:
+  # AuthWeb is the only client allowed to request user tokens (matched on azp).
+  - username: authweb-spa
+    custom_id: 7df9ecfb-32cd-4a38-ada0-d796349cac68
+
+plugins:
+  # Every route: BFFs trust these headers, so drop any the caller sent. Runs before everything else.
+  - name: pre-function
+    config:
+      access:
+        - |
+          kong.service.request.clear_header("X-User-Id")
+          kong.service.request.clear_header("X-User-Roles")
+
+# One service per app, spelled out in full. When adding an app, change EVERY id:
+# a leftover one would let another app's users in. gateway.test.js checks this.
+services:
+  - name: titan-bff
+    url: http://host.docker.internal:6060/api
+    routes:
+      - name: titan
+        paths: [/titan]
+        strip_path: true
+        protocols: [http, https]   # local only: use [https] in real environments
+    plugins:
+      - name: cors
+        config:
+          origins: ["http://localhost:3000"]
+          methods: [GET, POST, PUT, DELETE, OPTIONS]
+          headers: [Authorization, Content-Type]
+
+      # Check the user's token.
+      - name: openid-connect
+        config:
+          issuer: https://login.microsoftonline.com/e5d00c4d-eacb-4b8c-bd6e-4e57a780ce5d/v2.0/.well-known/openid-configuration
+          client_id: ["69271258-d8bd-42d0-bed7-7079829e91a2"]
+          auth_methods: [bearer]
+          bearer_token_param_type: [header]
+          audience_required: ["69271258-d8bd-42d0-bed7-7079829e91a2"]     # issued for Titan
+          scopes_claim: [scp]
+          scopes_required: [access_as_user]                               # a user's token, not an app's
+          consumer_claims: [[azp]]                                        # requested by AuthWeb
+          consumer_by: [custom_id]
+          roles_claim: [roles]
+          roles_required: [Titan.Viewer, Titan.Admin]                     # either one
+          upstream_headers:
+            - { header: X-User-Id, path: [oid] }
+            - { header: X-User-Roles, path: [roles] }
+          upstream_access_token_header: null                              # the user's token stops here
+
+      # Per user. The BFF can't do this itself: every call reaches it from Kong's address.
+      - name: rate-limiting
+        config:
+          minute: 100
+          policy: local
+          limit_by: header
+          header_name: X-User-Id
+
+      # Swap in Titan's own token for the BFF. Kong caches it until it expires.
+      - name: upstream-oauth
+        config:
+          client:
+            auth_method: client_secret_post
+          oauth:
+            token_endpoint: https://login.microsoftonline.com/e5d00c4d-eacb-4b8c-bd6e-4e57a780ce5d/oauth2/v2.0/token
+            grant_type: client_credentials
+            client_id: 69271258-d8bd-42d0-bed7-7079829e91a2
+            client_secret: "{vault://env/titan-app-secret}"
+            scopes: ["api://fd945bd4-347c-47ad-922e-a25f23c8e43e/.default"]   # BlueFlames-Titan-BFF
+
+  - name: phoenix-bff
+    url: http://host.docker.internal:5050/api
+    routes:
+      - name: phoenix
+        paths: [/phoenix]
+        strip_path: true
+        protocols: [http, https]   # local only: use [https] in real environments
+    plugins:
+      - name: cors
+        config:
+          origins: ["http://localhost:4000"]
+          methods: [GET, POST, PUT, DELETE, OPTIONS]
+          headers: [Authorization, Content-Type]
+
+      # Check the user's token.
+      - name: openid-connect
+        config:
+          issuer: https://login.microsoftonline.com/e5d00c4d-eacb-4b8c-bd6e-4e57a780ce5d/v2.0/.well-known/openid-configuration
+          client_id: ["58d35cac-7505-4ab4-82e0-babaa572cb21"]
+          auth_methods: [bearer]
+          bearer_token_param_type: [header]
+          audience_required: ["58d35cac-7505-4ab4-82e0-babaa572cb21"]     # issued for Phoenix
+          scopes_claim: [scp]
+          scopes_required: [access_as_user]                               # a user's token, not an app's
+          consumer_claims: [[azp]]                                        # requested by AuthWeb
+          consumer_by: [custom_id]
+          roles_claim: [roles]
+          roles_required: [Phoenix.Viewer, Phoenix.Admin]                 # either one
+          upstream_headers:
+            - { header: X-User-Id, path: [oid] }
+            - { header: X-User-Roles, path: [roles] }
+          upstream_access_token_header: null                              # the user's token stops here
+
+      # Per user. The BFF can't do this itself: every call reaches it from Kong's address.
+      - name: rate-limiting
+        config:
+          minute: 100
+          policy: local
+          limit_by: header
+          header_name: X-User-Id
+
+      # Swap in Phoenix's own token for the BFF. Kong caches it until it expires.
+      - name: upstream-oauth
+        config:
+          client:
+            auth_method: client_secret_post
+          oauth:
+            token_endpoint: https://login.microsoftonline.com/e5d00c4d-eacb-4b8c-bd6e-4e57a780ce5d/oauth2/v2.0/token
+            grant_type: client_credentials
+            client_id: 58d35cac-7505-4ab4-82e0-babaa572cb21
+            client_secret: "{vault://env/phoenix-app-secret}"
+            scopes: ["api://c4b77e2d-0a74-417a-98ca-11b0e66a6153/.default"]   # BlueFlames-Phoenix-BFF
+
+  - name: falcon-bff
+    url: http://host.docker.internal:7070/api
+    routes:
+      - name: falcon
+        paths: [/falcon]
+        strip_path: true
+        protocols: [http, https]   # local only: use [https] in real environments
+    plugins:
+      - name: cors
+        config:
+          origins: ["http://localhost:4500"]
+          methods: [GET, POST, PUT, DELETE, OPTIONS]
+          headers: [Authorization, Content-Type]
+
+      # Check the user's token.
+      - name: openid-connect
+        config:
+          issuer: https://login.microsoftonline.com/e5d00c4d-eacb-4b8c-bd6e-4e57a780ce5d/v2.0/.well-known/openid-configuration
+          client_id: ["07b9051c-9b0c-4370-b53b-89c430ad1c9e"]
+          auth_methods: [bearer]
+          bearer_token_param_type: [header]
+          audience_required: ["07b9051c-9b0c-4370-b53b-89c430ad1c9e"]     # issued for Falcon
+          scopes_claim: [scp]
+          scopes_required: [access_as_user]                               # a user's token, not an app's
+          consumer_claims: [[azp]]                                        # requested by AuthWeb
+          consumer_by: [custom_id]
+          roles_claim: [roles]
+          roles_required: [Falcon.Viewer, Falcon.Admin]                   # either one
+          upstream_headers:
+            - { header: X-User-Id, path: [oid] }
+            - { header: X-User-Roles, path: [roles] }
+          upstream_access_token_header: null                              # the user's token stops here
+
+      # Per user. The BFF can't do this itself: every call reaches it from Kong's address.
+      - name: rate-limiting
+        config:
+          minute: 100
+          policy: local
+          limit_by: header
+          header_name: X-User-Id
+
+      # Swap in Falcon's own token for the BFF. Kong caches it until it expires.
+      - name: upstream-oauth
+        config:
+          client:
+            auth_method: client_secret_post
+          oauth:
+            token_endpoint: https://login.microsoftonline.com/e5d00c4d-eacb-4b8c-bd6e-4e57a780ce5d/oauth2/v2.0/token
+            grant_type: client_credentials
+            client_id: 07b9051c-9b0c-4370-b53b-89c430ad1c9e
+            client_secret: "{vault://env/falcon-app-secret}"
+            scopes: ["api://dbc59f6b-7026-4dcb-bc17-e90c12141137/.default"]   # BlueFlames-Falcon-BFF

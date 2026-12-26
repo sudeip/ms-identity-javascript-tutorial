@@ -14,6 +14,8 @@
  * ONLY place actual Entra ID client IDs/scopes live now). `apiEndpoint` is
  * just where that app's own backend lives — ordinary application config, not
  * an Entra secret, so it's fine for every app to know every other app's here.
+ * Both endpoints go through the Kong gateway (kong/), never straight to a BFF.
+ * `meEndpoint` returns the user's roles in that app.
  *
  * "Which app am I" (spokes only) is inferred from window.location.port
  * matching an entry below, not from anything per-app-edited in this file —
@@ -27,8 +29,8 @@ const BLUEFLAMES_APPS = {
         colorStart: '#1864ab',
         colorEnd: '#0c8599',
         port: 3000,
-        // Port 6060, not 6000 - Chrome/Firefox block 6000 outright (old X11 port).
-        apiEndpoint: 'http://localhost:6060/api/data',
+        apiEndpoint: 'http://localhost:8000/titan/data',
+        meEndpoint: 'http://localhost:8000/titan/me',
         resourceKey: 'titanApp',
     },
     phoenix: {
@@ -38,8 +40,8 @@ const BLUEFLAMES_APPS = {
         colorStart: '#d9480f',
         colorEnd: '#f76707',
         port: 4000,
-        // Port 5050, not 5000 - macOS AirPlay Receiver squats on 5000 by default.
-        apiEndpoint: 'http://localhost:5050/api/data',
+        apiEndpoint: 'http://localhost:8000/phoenix/data',
+        meEndpoint: 'http://localhost:8000/phoenix/me',
         resourceKey: 'phoenixApp',
     },
     falcon: {
@@ -49,7 +51,8 @@ const BLUEFLAMES_APPS = {
         colorStart: '#5f3dc4',
         colorEnd: '#7048e8',
         port: 4500,
-        apiEndpoint: 'http://localhost:7070/api/data',
+        apiEndpoint: 'http://localhost:8000/falcon/data',
+        meEndpoint: 'http://localhost:8000/falcon/me',
         resourceKey: 'falconApp',
     },
 };

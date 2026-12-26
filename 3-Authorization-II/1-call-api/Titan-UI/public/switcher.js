@@ -242,4 +242,21 @@ function signInUIWithCachedEntry(entry, resumeTab) {
     const decodedIdToken = entry.idToken ? decodeJwtParts(entry.idToken) : null;
     updateTable(decodedIdToken ? decodedIdToken.payload : {}, entry.idToken);
     callBlueFlamesApp(resumeTab);
+    showRoles();
+}
+
+/** Shows what this user may do here. On any failure nothing extra is shown. */
+async function showRoles() {
+    const token = getCachedToken(THIS_APP.resourceKey);
+    if (!token) return;
+
+    try {
+        const { roles } = await callApi('GET', THIS_APP.meEndpoint, token.accessToken);
+        const rolesEl = document.getElementById('user-roles');
+        rolesEl.textContent = `Your roles: ${roles.join(', ')}`;
+        rolesEl.classList.remove('d-none');
+        document.getElementById('admin-panel').classList.toggle('d-none', !roles.includes(`${THIS_APP.name}.Admin`));
+    } catch (error) {
+        console.warn('Could not load roles:', error.message);
+    }
 }

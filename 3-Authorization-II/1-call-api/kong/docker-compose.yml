@@ -1,0 +1,18 @@
+# Local gateway. Copy .env.example to .env, fill it in, then: docker compose up
+services:
+  kong:
+    image: kong/kong-gateway:3.16.0.5
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /kong/kong.yaml
+      KONG_ADMIN_LISTEN: "off"
+      KONG_ROUTE_MATCH_CALCULATION: strict   # the default can match the wrong route, and so skip its plugins
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+      TITAN_APP_SECRET: ${TITAN_APP_SECRET:?Set TITAN_APP_SECRET in kong/.env}
+      PHOENIX_APP_SECRET: ${PHOENIX_APP_SECRET:?Set PHOENIX_APP_SECRET in kong/.env}
+      FALCON_APP_SECRET: ${FALCON_APP_SECRET:?Set FALCON_APP_SECRET in kong/.env}
+      KONG_LICENSE_DATA: ${KONG_LICENSE_DATA:-}
+    volumes: ["./kong.yaml:/kong/kong.yaml:ro"]
+    extra_hosts: ["host.docker.internal:host-gateway"]

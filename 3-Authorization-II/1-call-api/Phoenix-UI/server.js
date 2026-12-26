@@ -10,8 +10,8 @@ const app = express();
 // Configure morgan module to log all requests.
 app.use(morgan('dev'));
 
-// Where this app's own API lives (keep in step with apiEndpoint in public/apps.js).
-const API_ORIGIN = process.env.API_ORIGIN || 'http://localhost:5050';
+// Where this app's API calls go: the gateway (keep in step with apiEndpoint in public/apps.js).
+const API_ORIGIN = process.env.API_ORIGIN || 'http://localhost:8000';
 
 // Content Security Policy: only the scripts listed here can run, so injected
 // markup cannot execute code or send tokens elsewhere.

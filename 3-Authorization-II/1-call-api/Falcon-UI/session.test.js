@@ -160,6 +160,22 @@ it('signing out removes the cookie, the tokens and the network log', () => {
     expect(page.window.sessionStorage.getItem('blueflames.networkLog')).not.toContain('SECRET');
 });
 
+describe('roles', () => {
+    const openWithRoles = async (roles) => {
+        const page = openSpoke({ cookie: 's1', stored: session('s1') });
+        page.window.fetch = async () => new Response(JSON.stringify({ id: 'u', roles }), { headers: { 'content-type': 'application/json' } });
+        page.run("THIS_APP.meEndpoint = 'http://gateway.example/me'");
+        await page.run('showRoles()');
+        return !page.window.document.getElementById('admin-panel').classList.contains('d-none');
+    };
+
+    it('shows the admin panel only to admins of this app', async () => {
+        expect(await openWithRoles([`${THIS_APP.name}.Admin`])).toBe(true);
+        expect(await openWithRoles([`${THIS_APP.name}.Viewer`])).toBe(false);
+        expect(await openWithRoles(['Other.Admin'])).toBe(false);
+    });
+});
+
 describe('API errors', () => {
     const respondWith = (status, body) => async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 

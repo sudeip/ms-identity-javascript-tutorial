@@ -28,9 +28,10 @@ their tokens from it and hold **no Entra ID configuration of their own**.
 | Titan-UI | 3000 | Spoke (`appId = 1`) | None: just `AUTHWEB_HUB_URL` |
 | Phoenix-UI | 4000 | Spoke (`appId = 2`) | None |
 | Falcon-UI | 4500 | Spoke (`appId = 3`) | None |
-| API-Titan | 6060 | Protected API, `aud = api://<titan-client-id>` | Tenant + its own client ID |
-| API-Phoenix | 5050 | Protected API, `aud = api://<phoenix-client-id>` | Tenant + its own client ID |
-| API-Falcon | 7070 | Protected API, `aud = api://<falcon-client-id>` | Tenant + its own client ID |
+| Kong gateway | 8000 | Checks the user's token and swaps it for the app's own | Each app's client ID (`kong/kong.yaml`) and secret (`kong/.env`) |
+| API-Titan | 6060 | Titan's BFF. Accepts only the gateway's token. | Tenant, its own (BFF) client ID, its app's client ID |
+| API-Phoenix | 5050 | Phoenix's BFF, same code | Same, for Phoenix |
+| API-Falcon | 7070 | Falcon's BFF, same code | Same, for Falcon |
 
 ```
                         ┌──────────────────────────────────────────┐
@@ -45,10 +46,16 @@ their tokens from it and hold **no Entra ID configuration of their own**.
         ┌────────────────────────────────────┼────────────────────────────────────┐
         ▼                                    ▼                                    ▼
  Titan-UI (:3000)                    Phoenix-UI (:4000)                   Falcon-UI (:4500)
-        │ Bearer token                       │ Bearer token                       │ Bearer token
+        │ user's token                       │ user's token                       │ user's token
+        ▼                                    ▼                                    ▼
+ ┌────────────────────────────────────────────────────────────────────────────────────────┐
+ │   Kong gateway (:8000): checks the user and their role, swaps in the app's own token   │
+ └──────┬────────────────────────────────────┬────────────────────────────────────┬───────┘
         ▼                                    ▼                                    ▼
  API-Titan (:6060)                   API-Phoenix (:5050)                  API-Falcon (:7070)
 ```
+
+The design is explained in `blueflames_gateway_plan.md`.
 
 Microsoft Graph (`User.Read`) goes through the Hub the same way, with `&resource=graphMe` added. The Hub replies only to the origin registered for that app (`allowedReturnOrigins` in its `authConfig.js`), and echoes `state` so the spoke can reject replies it did not ask for.
 
@@ -200,7 +207,7 @@ Go to [entra.microsoft.com](https://entra.microsoft.com) → **App registrations
 This is the **only** redirect URI in the whole demo. The spoke origins (`:3000`, `:4000`, `:4500`)
 are never registered.
 
-### 2. The three resource APIs
+### 2. The three app registrations
 
 Do this for `BlueFlames-Titan-API`, `BlueFlames-Phoenix-API` and `BlueFlames-Falcon-API`:
 
@@ -208,13 +215,25 @@ Do this for `BlueFlames-Titan-API`, `BlueFlames-Phoenix-API` and `BlueFlames-Fal
 2. Copy the **Application (client) ID**.
 3. **Expose an API** → set the Application ID URI (accept the `api://<client-id>` default).
 4. **Add a scope** `access_as_user`, consent *Admins and users*, state *Enabled*.
+5. **Manifest** → set `requestedAccessTokenVersion` to `2`.
+6. **App roles** → add `<App>.Viewer` and `<App>.Admin` for *Users/Groups*, such as `Titan.Viewer`. Assign users to them under **Enterprise applications** → the app → **Users and groups**.
+7. **Certificates & secrets** → add a client secret. Its value goes in `kong/.env` and nowhere else.
 
 ### 3. Grant AuthWeb access to all three APIs
 
 In **BlueFlames-AuthWeb** → **API permissions** → **Add a permission** → *My APIs* → add
 `access_as_user` from each of the three APIs → **Grant admin consent for &lt;tenant&gt;**.
 
-Final permissions list: `User.Read`, `Titan-API/access_as_user`, `Phoenix-API/access_as_user`, `Falcon-API/access_as_user`.
+### 4. The three BFFs
+
+Do this for `BlueFlames-Titan-BFF`, `BlueFlames-Phoenix-BFF` and `BlueFlames-Falcon-BFF`:
+
+1. **New registration**, this directory only, no redirect URI. Set the Application ID URI and token version `2` as above.
+2. **App roles** → add `<App>.Invoke` for *Applications*.
+3. **Enterprise applications** → the BFF → **Properties** → **Assignment required** = *Yes*.
+4. In the matching `-API` registration: **API permissions** → *My APIs* → the BFF → *Application permissions* → `<App>.Invoke` → **Grant admin consent**.
+
+AuthWeb's final permissions list: `User.Read`, `Titan-API/access_as_user`, `Phoenix-API/access_as_user`, `Falcon-API/access_as_user`.
 
 ---
 
@@ -223,15 +242,16 @@ Final permissions list: `User.Read`, `Titan-API/access_as_user`, `Phoenix-API/ac
 | File | What to set |
 |---|---|
 | `AuthWeb-Hub/public/authConfig.js` | `clientId` (AuthWeb), `authority` (`https://login.microsoftonline.com/<tenant-id>`) and the `api://<client-id>/access_as_user` scope for `titanApp`, `phoenixApp` and `falconApp` |
-| `API-Titan/authConfig.js` | `tenantID`, `clientID` = Titan-API's client ID |
-| `API-Phoenix/authConfig.js` | `tenantID`, `clientID` = Phoenix-API's client ID |
-| `API-Falcon/authConfig.js` | `tenantID`, `clientID` = Falcon-API's client ID |
+| `API-*/authConfig.js` | `tenantId`, `audience` = the app's BFF client ID, `callerId` = the app's API client ID |
+| `kong/kong.yaml` | The tenant ID, AuthWeb's client ID, and each app's API and BFF client IDs |
+| `kong/.env` | A client secret from each `-API` registration. Copy `kong/.env.example`. Never commit it. |
 | `<Spoke>-UI/public/authConfig.js` | Nothing to change, unless the Hub moves: `AUTHWEB_HUB_URL = 'http://localhost:3900'` |
 | `*/public/apps.js` | Nothing to change: the same app list (id, name, port, `apiEndpoint`, `resourceKey`) in all four UI apps |
 
 `resourceKey` links the two kinds of file. A spoke's `apps.js` entry says "I am `falconApp`", and the Hub's
 `authConfig.js` says which scope `falconApp` needs. To add a 4th app, add one `apps.js` entry, one
-`protectedResources` entry and one new API registration.
+`protectedResources` entry, one service in `kong/kong.yaml` (change every ID), a secret in `kong/.env`, and the
+`-API` and `-BFF` registrations.
 
 ---
 
@@ -241,7 +261,8 @@ Final permissions list: `User.Read`, `Titan-API/access_as_user`, `Phoenix-API/ac
 
 The repository's `.vscode/launch.json` defines a **BlueFlames — Full Stack** compound. Open the
 **repository root** in VS Code, press **F5** and pick **BlueFlames — Full Stack**. All seven
-processes start, and **Stop** shuts them all down (`stopAll`).
+processes and the Kong gateway start, and **Stop** shuts them all down (`stopAll`). Kong needs Docker
+running and `kong/.env` filled in. `.vscode/` is git-ignored, so share those files separately.
 
 ### Option B: terminal
 
@@ -255,6 +276,7 @@ cd Falcon-UI   && npm start     # :4500
 cd API-Titan   && npm start     # :6060
 cd API-Phoenix && npm start     # :5050
 cd API-Falcon  && npm start     # :7070
+cd kong        && docker compose up     # :8000, the apps reach their APIs only through this
 ```
 
 Each server reads `PORT` from the environment if you need to override the default.
@@ -265,24 +287,20 @@ Each server reads `PORT` from the environment if you need to override the defaul
 
 ### Automated tests
 
-Each spoke and API has a Jest suite:
-
 ```bash
-for app in Titan-UI Phoenix-UI Falcon-UI API-Titan API-Phoenix API-Falcon; do
+for app in AuthWeb-Hub Titan-UI Phoenix-UI Falcon-UI API-Titan API-Phoenix API-Falcon; do
   (cd "$app" && npm test)
 done
+node --test kong/gateway.test.js     # needs Docker, but no tenant or secrets
 ```
 
 | Suite | What it checks |
 |---|---|
-| `*-UI/sample.test.js` | `index.html` does **not** load `msal-browser`. `authConfig.js` only points at AuthWeb Hub and holds no Entra credentials. The index page is served. |
-| `API-*/sample.test.js` | The config object exists. `clientID` and `tenantID` are **not** real GUIDs. `/api/data` rejects requests without a token. |
-
-> **Expected failure after configuration:** once real IDs are in `API-*/authConfig.js`, the API
-> suites' *"should not contain client Id"* test fails (3 passed, 1 failed). That test only stops
-> real IDs being committed. Before you commit, put placeholders back or leave the API config files out of the commit.
-
-AuthWeb Hub has no automated tests. Test it with the manual walkthrough below.
+| `*/session.test.js`, `*/security.test.js` | Sign-in, sign-out and idle rules; safe handling of redirects and tokens |
+| `*-UI/sample.test.js` | The spokes load no MSAL and hold no Entra configuration |
+| `AuthWeb-Hub/shared-files.test.js` | Files that must stay identical across apps still are |
+| `API-*/requireGateway.test.js` | The BFF accepts only the gateway's token |
+| `kong/gateway.test.js` | For each app, on real Kong with a simulated Entra: who gets in, who is refused, and what the BFF receives |
 
 ### Manual end-to-end walkthrough
 
@@ -305,7 +323,7 @@ AuthWeb Hub has no automated tests. Test it with the manual walkthrough below.
 - [ ] Only one redirect URI is registered anywhere: `http://localhost:3900`
 - [ ] Admin consent granted for all three APIs on BlueFlames-AuthWeb
 - [ ] IDs are filled in for `AuthWeb-Hub/public/authConfig.js` and each `API-*/authConfig.js`
-- [ ] All seven servers start without errors
+- [ ] All seven servers and Kong start without errors
 - [ ] A spoke with no session redirects to the Hub's Sign-in
 - [ ] A second spoke after sign-in is silent
 - [ ] `aud` is different on each spoke, and the `#authweb_token` fragment disappears immediately
@@ -320,7 +338,9 @@ AuthWeb Hub has no automated tests. Test it with the manual walkthrough below.
 | Consent screen doesn't list Titan/Phoenix/Falcon | `extraScopesToConsent` is missing, or the permissions weren't granted | Check `loginRequest` in `AuthWeb-Hub/public/authConfig.js` and admin consent |
 | Stuck on the Hub's `/redirect` page | `redirectUri` is `/redirect` instead of `/` | `redirect.html` is blank on purpose. `redirectUri` must be `/`. |
 | Hub always needs interaction | Cookies are blocked, `SESSION_COOKIE_DOMAIN` is wrong, or `AUTHWEB_HUB_URL` points at the wrong host/port | Check that `bf_sid` is visible in DevTools on both the Hub and the spoke |
-| API returns 401 | Audience mismatch | `clientID` in `API-*/authConfig.js` must match the `api://<client-id>` scope in the Hub's `protectedResources`. Also check that the API's registration has `requestedAccessTokenVersion` set to `2`. |
+| API returns 401 | The token is expired, or not a v2 token | Sign out and in. Check that the `-API` registration has `requestedAccessTokenVersion` set to `2`. |
+| API returns 403 | The user has no role in that app, or their token predates it | Assign `<App>.Viewer` or `<App>.Admin`, then sign out and in |
+| API returns 5xx through Kong | Kong could not get the app's token, or the BFF is not running | Check the secret in `kong/.env`, the `<App>.Invoke` permission and its admin consent, and Kong's log |
 | Spoke never lands back with a token | `return` URL rejected, or a broker error | Check the spoke console for `[AuthWeb] Broker returned an error` and the Hub console for `[AuthWeb]` logs |
 
 ---
@@ -346,7 +366,8 @@ AuthWeb Hub has no automated tests. Test it with the manual walkthrough below.
 │       ├── spoke.js              ← redirect to Hub, read fragment, per-tab token cache, sign-out
 │       ├── switcher.js           ← page-load bootstrap, picks up after the round trip
 │       └── fetch.js, jwtUtils.js, ui.js, ui-identity.js, idleLogout.js, networkLog.js, claimUtils.js
-├── API-Titan/ API-Phoenix/ API-Falcon/   ← protected APIs (:6060 / :5050 / :7070)
+├── API-Titan/ API-Phoenix/ API-Falcon/   ← BFFs, same code (:6060 / :5050 / :7070)
+├── kong/                         ← gateway config, secrets template, gateway tests (:8000)
 ├── blueflames_demo_plan.md       ← presenter's demo plan / talking points
 └── BLUEFLAMES_README.md          ← this file
 ```

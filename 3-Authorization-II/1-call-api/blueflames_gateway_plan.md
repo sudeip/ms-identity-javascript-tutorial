@@ -2,7 +2,7 @@
 
 Companion to `blueflames_v2_plan.md`, which covers login and logout. This covers what happens after a spoke has its token.
 
-**Status:** design only. The Kong config below uses field names from Kong's published schema but has not been run.
+**Status:** All three apps go through Kong and pass automated tests against real Kong 3.16 with a simulated Entra. Titan also works with a real sign-in; Phoenix and Falcon still need one.
 
 ## Decision
 
@@ -40,13 +40,13 @@ For `GET /titan/data`, Kong:
 
 ## Registrations
 
-Seven in total: four exist, three are new.
+Seven in total: the original four, plus three for the BFFs.
 
 | Registration | Status | Purpose |
 |---|---|---|
 | AuthWeb | Exists, unchanged | The only sign-in client |
 | Titan-App, Phoenix-App, Falcon-App | Exist as `BlueFlames-*-API`; rename for clarity | Audience of the user token, home of the **user** roles, and Kong's identity for that app. Add a credential, held only by Kong. |
-| Titan-BFF, Phoenix-BFF, Falcon-BFF | **New** | Audience of the swapped token. Each has one **application** role, such as `Titan.Invoke`. |
+| Titan-BFF (`fd945bd4-347c-47ad-922e-a25f23c8e43e`), Phoenix-BFF (`c4b77e2d-0a74-417a-98ca-11b0e66a6153`), Falcon-BFF (`dbc59f6b-7026-4dcb-bc17-e90c12141137`) | **Created** | Audience of the swapped token. Each has one **application** role, such as `Titan.Invoke`. |
 
 The BFFs need their own registrations so that a user token can never be accepted by a BFF directly. The audience is simply wrong.
 
@@ -107,65 +107,13 @@ Start with app tokens. Use on-behalf-of for an API that must verify the user its
 
 All three plugins require Kong Enterprise. Minimum versions: Upstream OAuth 3.8, Datakit 3.11, on-behalf-of 3.16.
 
-```yaml
-_format_version: "3.0"
+The config is in `kong/kong.yaml`, and `kong/docker-compose.yml` runs it locally. Things learned from running it:
 
-consumers:
-  - username: authweb-spa
-    custom_id: 7df9ecfb-32cd-4a38-ada0-d796349cac68   # AuthWeb client ID
-
-services:
-  - name: titan-bff
-    url: http://host.docker.internal:6060/api
-    routes:
-      - name: titan
-        paths: [/titan]
-        strip_path: true
-    plugins:
-      - name: cors
-        config:
-          origins: ["http://localhost:3000"]
-          methods: [GET, POST, PUT, DELETE, OPTIONS]
-          headers: [Authorization, Content-Type]
-
-      # Remove identity headers sent by the browser, before anything else runs
-      - name: pre-function
-        config:
-          access:
-            - |
-              kong.service.request.clear_header("X-User-Id")
-              kong.service.request.clear_header("X-User-Roles")
-
-      # Check the user's token
-      - name: openid-connect
-        config:
-          issuer: https://login.microsoftonline.com/e5d00c4d-eacb-4b8c-bd6e-4e57a780ce5d/v2.0/.well-known/openid-configuration
-          client_id: ["69271258-d8bd-42d0-bed7-7079829e91a2"]
-          auth_methods: [bearer]
-          bearer_token_param_type: [header]
-          audience_required: ["69271258-d8bd-42d0-bed7-7079829e91a2"]   # Titan-App
-          scopes_claim: [scp]
-          scopes_required: [access_as_user]                             # user tokens only
-          consumer_claims: [[azp]]                                      # must come from AuthWeb
-          consumer_by: [custom_id]
-          roles_claim: [roles]
-          roles_required: [Titan.Viewer, Titan.Admin]                   # either role
-          upstream_headers_claims: [oid, roles]
-          upstream_headers_names: [X-User-Id, X-User-Roles]
-          upstream_access_token_header: null                            # do not forward the user token
-
-      # Swap to Titan-App's own token for the BFF (cached by Kong)
-      - name: upstream-oauth
-        config:
-          client:
-            auth_method: client_secret_post
-          oauth:
-            token_endpoint: https://login.microsoftonline.com/e5d00c4d-eacb-4b8c-bd6e-4e57a780ce5d/oauth2/v2.0/token
-            grant_type: client_credentials
-            client_id: 69271258-d8bd-42d0-bed7-7079829e91a2
-            client_secret: "{vault://env/titan-app-secret}"
-            scopes: ["api://TITAN_BFF_CLIENT_ID/.default"]
-```
+- **Roles arrive Base64-encoded.** Kong sends a list claim as Base64-encoded JSON, so `X-User-Roles` must be decoded.
+- **Rate limits belong in Kong.** Every call reaches the BFF from Kong's address, so a per-IP limit there would be shared by all users. Kong limits each user to 100 calls a minute; adjust to suit.
+- **Set `route_match_calculation` to `strict`.** Kong warns that the default can match the wrong route and so skip its security plugins.
+- **Routes are HTTPS-only by default in 3.16.** The local config also allows HTTP. Remove that in real environments.
+- **Licence:** 3.16 runs this config without one and logs a warning, but Kong says a future release will not.
 
 For real environments, keep the credential in a proper vault such as Azure Key Vault rather than an environment variable. Upstream OAuth also supports `private_key_jwt`, which avoids shared secrets.
 
@@ -180,11 +128,13 @@ Do Phase 1 of the v2 plan (security fixes) first. The gateway can then be built 
 
 **Done when:** a client-credentials request as Titan-App gets a Titan-BFF token containing `Titan.Invoke`, and is refused for Phoenix-BFF.
 
-### Phase B: Titan through Kong
-- [ ] Run Kong locally with the config above, on port 8000.
-- [ ] `API-Titan`: accept only `aud` = Titan-BFF, `azp` = Titan-App and role `Titan.Invoke`; read the user from the headers. Replace the deprecated `passport-azure-ad` library here.
-- [ ] `apps.js`: change Titan's `apiEndpoint` to `http://localhost:8000/titan/data`. Set `API_ORIGIN` in Titan's `server.js` to `http://localhost:8000`, or the Content Security Policy will block the calls.
-- [ ] Add `/me` to the BFF and use it to show or hide one UI element.
+### Phase B: Titan through Kong (done)
+- [x] Kong runs locally on port 8000.
+- [x] `API-Titan` accepts only the gateway's token and reads the user from Kong's headers. `passport-azure-ad` replaced with `jose`.
+- [x] `apps.js` and Titan's Content Security Policy point at the gateway.
+- [x] `/me` returns the user's roles. The page shows them, and an admin panel to `Titan.Admin` only.
+- [x] Real sign-in shows the right roles and the admin panel.
+- [x] `kong/gateway.test.js` covers the table below for every app. Run it with `node --test kong/gateway.test.js`.
 
 **Done when these all hold:**
 
@@ -193,14 +143,17 @@ Do Phase 1 of the v2 plan (security fixes) first. The gateway can then be built 
 | Titan user calls `/titan/data` | 200, and the BFF logs the right user |
 | No token, or an expired one | 401 |
 | User without a Titan role | 403 |
-| Phoenix token sent to `/titan` | Rejected by Kong |
-| ID token sent to `/titan` | Rejected by Kong |
+| Phoenix token sent to `/titan` | 403 |
+| ID token sent to `/titan` | 403 |
 | User token sent straight to the BFF | 401 |
 | Browser sends its own `X-User-Roles: Titan.Admin` | Ignored |
 
 ### Phase C: Phoenix and Falcon
-- [ ] Repeat for both, moving the shared Kong settings into a template.
+- [x] Both go through Kong. The three BFFs run the same code; only `authConfig.js` differs.
+- [ ] Real sign-in test for both.
 - [ ] Block network access to the BFFs except from Kong.
+
+Each app is written out in full in `kong.yaml` rather than generated from a template. A template that missed an override would quietly give one app another app's audience. The tests check that every app refuses the others' tokens.
 
 ### Phase D: Permissions, then shared APIs
 - [ ] Migrate DB permissions as described above, then retire the edge service's token swap.
