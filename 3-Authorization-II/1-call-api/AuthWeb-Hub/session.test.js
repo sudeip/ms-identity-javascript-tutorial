@@ -41,7 +41,7 @@ async function openHub({ query = '', accounts = [], redirectAccount, sid, owner 
     window.fetch = () => new Promise(() => {});
     if (!window.crypto.randomUUID) window.crypto.randomUUID = require('crypto').randomUUID;
     if (!cookies) Object.defineProperty(window.document, 'cookie', { get: () => '', set: () => {} });
-    if (sid) window.localStorage.setItem('authweb.session', JSON.stringify({ sid, homeAccountId: owner.homeAccountId }));
+    if (sid) window.localStorage.setItem('authweb.session', JSON.stringify({ sid, homeAccountId: owner.homeAccountId, username: owner.username }));
 
     const state = { accounts: [...accounts], entraLogouts: [], logins: 0 };
     if (redirectAccount) state.accounts.push(redirectAccount);

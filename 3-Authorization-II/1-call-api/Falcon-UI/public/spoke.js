@@ -11,39 +11,37 @@
  * ...) — never sent to any server, never logged, gone from the address bar
  * the instant this script reads it.
  *
- * A short-lived copy is kept in THIS tab's own sessionStorage — cleared the
- * moment the tab closes, so a shared kiosk tablet can't hand a still-cached
- * token to the next person just because a tab was left open. AuthWeb's own
- * cache remains the real source of truth for whether the user is actually
- * signed in; this is purely a local speed-up so a click/re-render doesn't
- * force a fresh round trip every time.
- *
- * Because sessionStorage isn't shared between tabs, two tabs of THIS SAME
- * spoke app are otherwise unaware of each other — signOutOfSpoke() below
- * also broadcasts over a BroadcastChannel so a sibling tab clears itself
- * immediately too, instead of carrying on with a technically-still-valid
- * token until it naturally expires. That channel is per-origin like every
- * other browser API here, so it can't reach a DIFFERENT spoke's tab
- * (Titan-UI vs. Phoenix-UI) — that gap is accepted, not fixed: the other
- * spoke's tab still discovers the real sign-out eventually, just via its own
- * next broker round trip once its cached token expires, by which point
- * AuthWeb has no session left to silently renew it from either.
+ * A copy is kept in localStorage, so every tab of this app shares it. That
+ * copy counts only while its `sid` matches the shared session cookie
+ * (session.js). Signing out of any app removes the cookie, and closing the
+ * browser or 15 idle minutes ends it too, so this app drops its tokens the
+ * next time it looks: on load, on focus, before every API call, and every
+ * couple of seconds in an open tab.
  */
 
-const SPOKE_TOKEN_KEY = 'blueflames.spoke.tokens'; // { [resourceKey]: { accessToken, idToken, username, expiresOn } }
+const SPOKE_SESSION_KEY = 'blueflames.spoke.session'; // { sid, tokens: { [resourceKey]: { accessToken, idToken, username, expiresOn } } }
+
+// Below: sessionStorage, because each belongs to one tab's own round trip.
 const SPOKE_PENDING_TAB_KEY = 'blueflames.spoke.pendingTab'; // 'own' | 'graph' — which tab to resume into after a round trip
 const SPOKE_PENDING_REQUEST_KEY = 'blueflames.spoke.pendingRequest'; // { state, resourceKey } — the one reply this tab is waiting for
 
+const SPOKE_FAILED_REPLIES_KEY = 'blueflames.spoke.failedReplies'; // unusable replies in a row, to stop a redirect loop
+const SPOKE_SIGNED_OUT_KEY = 'blueflames.spoke.signedOut'; // '1' = show the signed-out screen after a reload
+
+const SPOKE_MAX_FAILED_REPLIES = 2;
+
+let leavingPage = false; // a redirect to AuthWeb has started; ignore session changes
+
+/** This app's tokens for the current session. Deletes any that belong to a session that has ended. */
 function loadSpokeTokens() {
     try {
-        return JSON.parse(sessionStorage.getItem(SPOKE_TOKEN_KEY)) || {};
+        const session = JSON.parse(localStorage.getItem(SPOKE_SESSION_KEY));
+        if (session && session.sid && session.sid === getActiveSessionId()) return session.tokens || {};
     } catch (error) {
-        return {};
+        // unreadable — treat it as no session
     }
-}
-
-function saveSpokeTokens(tokens) {
-    sessionStorage.setItem(SPOKE_TOKEN_KEY, JSON.stringify(tokens));
+    localStorage.removeItem(SPOKE_SESSION_KEY);
+    return {};
 }
 
 function getCachedToken(resourceKey) {
@@ -57,11 +55,7 @@ function getCachedToken(resourceKey) {
 function cacheToken(resourceKey, entry) {
     const tokens = loadSpokeTokens();
     tokens[resourceKey] = entry;
-    saveSpokeTokens(tokens);
-}
-
-function isSignedIn() {
-    return Object.keys(loadSpokeTokens()).length > 0;
+    localStorage.setItem(SPOKE_SESSION_KEY, JSON.stringify({ sid: getActiveSessionId(), tokens }));
 }
 
 /** 128 random bits, as hex. Works without HTTPS, unlike crypto.randomUUID(). */
@@ -81,6 +75,7 @@ function goToAuthWebForToken(resourceKey, resumeTab) {
     if (typeof logNetworkEntry === 'function') {
         logNetworkEntry({ type: 'redirect', method: 'GET', url: requestUrl });
     }
+    leavingPage = true;
     window.location.assign(requestUrl);
 }
 
@@ -132,12 +127,46 @@ function consumeIncomingToken() {
         username: hash.get('username') || null,
         expiresOn: Number(hash.get('expiresOn')) || null,
     };
-    cacheToken(resourceKey, entry);
+
+    // The token belongs to the session it was issued in. If that has ended
+    // since (signed out in another tab mid-redirect), it must not be used.
+    const sameSession = Boolean(hash.get('sid')) && hash.get('sid') === getActiveSessionId();
+    if (sameSession) {
+        cacheToken(resourceKey, entry);
+        // AuthWeb sends a Graph token along, which saves a second round trip for the profile.
+        if (hash.get('graph_token')) {
+            cacheToken('graphMe', {
+                accessToken: hash.get('graph_token'),
+                idToken: entry.idToken,
+                username: entry.username,
+                expiresOn: Number(hash.get('graph_expiresOn')) || null,
+            });
+        }
+    }
+    if (!sameSession || !getCachedToken(resourceKey)) return handleUnusableReply();
+
+    sessionStorage.removeItem(SPOKE_FAILED_REPLIES_KEY);
     return { resourceKey, entry };
 }
 
 /**
- * Gets a token for the given resource: this tab's cache if still fresh,
+ * Asking AuthWeb again normally fixes an unusable reply. If it keeps happening
+ * (cookies blocked, wrong cookie domain, device clock wrong) stop, rather than
+ * bouncing between the two sites forever.
+ * @returns {{error:string}|null} null means "carry on and ask again"
+ */
+function handleUnusableReply() {
+    const failures = Number(sessionStorage.getItem(SPOKE_FAILED_REPLIES_KEY)) + 1;
+    if (failures < SPOKE_MAX_FAILED_REPLIES) {
+        sessionStorage.setItem(SPOKE_FAILED_REPLIES_KEY, String(failures));
+        return null;
+    }
+    sessionStorage.removeItem(SPOKE_FAILED_REPLIES_KEY);
+    return { error: 'Sign-in could not be completed. Check that cookies are allowed and the device clock is right, then select Sign-in.' };
+}
+
+/**
+ * Gets a token for the given resource: the cached one if still usable,
  * otherwise sends the browser to AuthWeb (which never returns here — the
  * page navigates away) and returns null.
  * @returns {{accessToken:string, idToken:string|null, username:string|null}|null}
@@ -149,41 +178,53 @@ function getTokenForResource(resourceKey, resumeTab) {
     return null;
 }
 
+/**
+ * Signs out of every app. The cookie goes first, so all of them are signed out
+ * even if AuthWeb can't be reached. AuthWeb then ends the Entra ID session, and
+ * the browser stays on AuthWeb's page, so only its origin needs registering
+ * for post-logout redirects.
+ */
 function signOutOfSpoke() {
-    sessionStorage.removeItem(SPOKE_TOKEN_KEY);
+    leavingPage = true;
+    endSession();
+    localStorage.removeItem(SPOKE_SESSION_KEY);
     sessionStorage.removeItem(SPOKE_PENDING_TAB_KEY);
     sessionStorage.removeItem(SPOKE_PENDING_REQUEST_KEY);
-    broadcastSpokeSignedOut(); // tells any sibling tab of THIS spoke app before navigating away — see below
-    // Routes through AuthWeb's own sign-out, which reaches the Entra ID
-    // session cookie itself (not just this tab's copy) — same "End Shift"
-    // guarantee as before, now centralized in the one place that actually
-    // holds the session. Always lands back on AuthWeb's own page, not here —
-    // that keeps postLogoutRedirectUri registered to ONE origin (AuthWeb's),
-    // not every spoke's.
+    clearNetworkLog(); // it records tokens
     window.location.assign(`${AUTHWEB_HUB_URL}/?signout=1`);
 }
 
 /**
- * Live cross-tab signal for THIS spoke app's own sibling tabs (see the big
- * comment at the top of this file for why sessionStorage alone can't do
- * this, and why this can't reach a DIFFERENT spoke's tab either). Since
- * SPOKE_TOKEN_KEY is a plain key this code fully controls — unlike AuthWeb
- * Hub's MSAL-internal cache — a sibling tab can just clear its own copy
- * directly on receipt, no need to redo any actual sign-out action.
+ * The session ended, went idle or changed user, in any tab of any app. Reloads
+ * rather than hiding things, so nothing of the previous user's data or tokens
+ * is left in the page. A tab whose session ended then waits on a signed-out
+ * screen instead of redirecting, so a row of open tabs doesn't all jump to
+ * AuthWeb at once.
  */
-const spokeChannel = 'BroadcastChannel' in window ? new BroadcastChannel('blueflames-spoke') : null;
-
-function broadcastSpokeSignedOut() {
-    if (spokeChannel) spokeChannel.postMessage({ type: 'signed-out' });
+function handleSessionChange() {
+    if (leavingPage) return;
+    if (getSessionState() === 'idle') {
+        signOutOfSpoke();
+        return;
+    }
+    loadSpokeTokens(); // deletes the ended session's tokens
+    clearNetworkLog();
+    if (getSessionState() === 'none') sessionStorage.setItem(SPOKE_SIGNED_OUT_KEY, '1');
+    leavingPage = true;
+    window.location.reload();
 }
 
-if (spokeChannel) {
-    spokeChannel.onmessage = (event) => {
-        if (event.data && event.data.type === 'signed-out') {
-            sessionStorage.removeItem(SPOKE_TOKEN_KEY);
-            if (typeof handleCrossTabTokenChange === 'function') {
-                handleCrossTabTokenChange();
-            }
-        }
-    };
+/** True once, right after handleSessionChange() reloaded a signed-out tab. */
+function takeSignedOutNotice() {
+    const signedOut = sessionStorage.getItem(SPOKE_SIGNED_OUT_KEY) === '1';
+    sessionStorage.removeItem(SPOKE_SIGNED_OUT_KEY);
+    return signedOut && getSessionState() === 'none';
 }
+
+watchSession(handleSessionChange);
+
+// The Back button can restore this page exactly as it was, still showing the
+// previous user. Reload so it re-checks the session.
+window.addEventListener('pageshow', (event) => {
+    if (event.persisted) window.location.reload();
+});

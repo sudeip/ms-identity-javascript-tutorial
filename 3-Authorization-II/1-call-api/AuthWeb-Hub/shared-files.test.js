@@ -1,0 +1,22 @@
+/**
+ * @jest-environment node
+ *
+ * Some files are copied between apps. A copy that drifts, especially
+ * session.js, would quietly break sign-out in one app, so fail loudly instead.
+ */
+const fs = require('fs');
+const path = require('path');
+
+const read = (app, file) => fs.readFileSync(path.join(__dirname, '..', app, file), 'utf8');
+const spokeFiles = fs.readdirSync(path.join(__dirname, '../Titan-UI/public'));
+
+it.each(['session.js', 'apps.js', 'networkLog.js', 'claimUtils.js'])('%s is the same in AuthWeb and the spokes', (file) => {
+    expect(read('Titan-UI', `public/${file}`)).toBe(read('AuthWeb-Hub', `public/${file}`));
+});
+
+it.each(['Phoenix-UI', 'Falcon-UI'])('%s has the same pages and tests as Titan-UI', (app) => {
+    expect(fs.readdirSync(path.join(__dirname, '..', app, 'public'))).toEqual(spokeFiles);
+    [...spokeFiles.map((file) => `public/${file}`), 'security.test.js', 'session.test.js'].forEach((file) => {
+        if (read(app, file) !== read('Titan-UI', file)) throw new Error(`${app}/${file} differs from Titan-UI`);
+    });
+});

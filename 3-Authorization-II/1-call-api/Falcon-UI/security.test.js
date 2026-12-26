@@ -9,19 +9,24 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const request = require('supertest');
-const { JSDOM, VirtualConsole } = require('jsdom');
+const { JSDOM, CookieJar, VirtualConsole } = require('jsdom');
 const app = require('./server.js');
 
 const STATE = 'a'.repeat(32);
+const SID = 'test-session';
 const PORT = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8').match(/PORT \|\| (\d+)/)[1];
 const read = (file) => fs.readFileSync(path.join(__dirname, 'public', file), 'utf8');
 
 /** Opens the page as if arriving at `hash`, with `pending` as the request this tab last sent. */
 function openSpoke({ hash = '', pending } = {}) {
+    const cookieJar = new CookieJar();
+    cookieJar.setCookieSync(`bf_sid=${SID}`, `http://localhost:${PORT}/`);
+    cookieJar.setCookieSync(`bf_last_active=${Date.now()}`, `http://localhost:${PORT}/`);
     // The silent VirtualConsole hides jsdom's "navigation not implemented" notices.
     const dom = new JSDOM(read('index.html'), {
         url: `http://localhost:${PORT}/${hash}`,
         runScripts: 'outside-only',
+        cookieJar,
         virtualConsole: new VirtualConsole(),
     });
     const { window } = dom;
@@ -34,13 +39,13 @@ function openSpoke({ hash = '', pending } = {}) {
     return {
         window,
         text: (id) => window.document.getElementById(id).textContent,
-        tokens: () => JSON.parse(window.sessionStorage.getItem('blueflames.spoke.tokens') || '{}'),
+        tokens: () => JSON.parse(window.localStorage.getItem('blueflames.spoke.session') || '{}').tokens || {},
         ownKey: vm.runInContext('THIS_APP.resourceKey', context),
     };
 }
 
 const jwt = (claims) => ['{}', JSON.stringify(claims), ''].map((s) => Buffer.from(s).toString('base64url')).join('.');
-const reply = (params) => `#${new URLSearchParams({ expiresOn: Date.now() + 3600000, state: STATE, ...params })}`;
+const reply = (params) => `#${new URLSearchParams({ expiresOn: Date.now() + 3600000, state: STATE, sid: SID, ...params })}`;
 const { ownKey } = openSpoke();
 const pending = { state: STATE, resourceKey: ownKey };
 

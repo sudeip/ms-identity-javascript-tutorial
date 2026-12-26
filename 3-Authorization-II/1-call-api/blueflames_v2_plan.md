@@ -122,22 +122,23 @@ When deploying, set each app's real origin in `allowedReturnOrigins` (hub `authC
 - [x] Leftover tokens from a closed browser or an idle session trigger a full Entra sign-out, not only a local clear.
 - [ ] Upgrade MSAL, as a separate change. The page loads 2.31.0 from a CDN that is unsupported from v3 onward, so bundle the current version from npm. v5 needs a dedicated redirect page.
 
-**Do not deploy this without Phase 3.** Until spokes use `session.js`, they do not record activity or notice a sign-out in another app, so the hub can treat someone busy in a spoke as idle.
+**Deploy the hub and spokes together.** Phases 2 and 3 depend on each other.
 
-When deploying, set `SESSION_COOKIE_DOMAIN` in `session.js` to the shared parent domain.
+When deploying, set `SESSION_COOKIE_DOMAIN` in every copy of `session.js` to the shared parent domain.
 
-### Phase 3: Spoke session
-- [ ] Load `session.js` in each spoke.
-- [ ] `networkLog.js`: clear the log on sign-out, as the hub now does. It records tokens.
-- [ ] `spoke.js`: store everything under one `localStorage` key, add the session check and its triggers, and remove BroadcastChannel.
-- [ ] `spoke.js`: on arrival, discard the token if its `sid` no longer matches the cookie (the user logged out mid-redirect).
-- [ ] `spoke.js`: after two failed round trips, stop and show an error instead of looping.
-- [ ] `spoke.js`: on sign-out, delete the cookie locally before going to the hub, so logout works even if the hub is down.
-- [ ] `idleLogout.js`: use `bf_last_active`, written at most every 30 seconds.
-- [ ] `fetch.js`: treat 401 and 403 as errors. v1 displays them as successful data.
-- [ ] Move the shared files into one package. They are currently copied into all three spokes.
+### Phase 3: Spoke session (done, except packaging)
+- [x] Load `session.js` in each spoke.
+- [x] `spoke.js`: tokens are stored under one `localStorage` key and count only while their `sid` matches the cookie. BroadcastChannel removed.
+- [x] `spoke.js`: a reply whose `sid` no longer matches the cookie is discarded (the user logged out mid-redirect).
+- [x] `spoke.js`: after two unusable replies in a row, stops with an error instead of looping.
+- [x] `spoke.js`: sign-out deletes the cookie before going to the hub, so it works even if the hub is down.
+- [x] Open tabs reload to a signed-out screen, so none of the previous user's data stays in the page.
+- [x] `idleLogout.js`: counts down from the shared activity cookie.
+- [x] `fetch.js`: any failed response is shown as an error.
+- [x] The network log, which records tokens, is cleared on sign-out.
+- [ ] Move the shared files into one package. Until then they are copies, and `AuthWeb-Hub/shared-files.test.js` fails if they differ.
 
-**Done when:** every row in the flows table passes.
+The flows table passes in Chrome against a simulated Entra. Still to test: a real Entra account, other browsers, and real subdomains (Phase 0).
 
 ### Phase 4: Permissions and profile
 - [ ] Add app roles and the gateway, following `blueflames_gateway_plan.md`.

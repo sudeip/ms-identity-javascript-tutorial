@@ -41,7 +41,7 @@ function defaultMsalNavigate(url, options) {
 }
 
 /**
- * Which session (session.js) the MSAL cache belongs to: { sid, homeAccountId }.
+ * Which session (session.js) the MSAL cache belongs to: { sid, homeAccountId, username }.
  * The cache lives in localStorage and can outlive the session, so an account
  * counts as signed in only while this matches the session cookie.
  */
@@ -78,7 +78,7 @@ async function adoptAccount(account) {
     const existing = currentAccount();
     if (!existing || existing.homeAccountId !== account.homeAccountId) {
         const sid = crypto.randomUUID();
-        localStorage.setItem(HUB_SESSION_KEY, JSON.stringify({ sid, homeAccountId: account.homeAccountId }));
+        localStorage.setItem(HUB_SESSION_KEY, JSON.stringify({ sid, homeAccountId: account.homeAccountId, username: account.username }));
         if (!startSession(sid)) {
             localStorage.removeItem(HUB_SESSION_KEY);
             await clearMsalCache();
@@ -174,8 +174,8 @@ function signIn() {
  */
 async function signOut() {
     leavingPage = true;
-    const { homeAccountId } = loadHubSession();
-    const account = myMSALObj.getAllAccounts().find((candidate) => candidate.homeAccountId === homeAccountId);
+    // From our own record, not MSAL's: another hub tab may already have cleared that.
+    const { username } = loadHubSession();
     endSession();
     localStorage.removeItem(HUB_SESSION_KEY);
     clearNetworkLog(); // it records tokens, and would otherwise be there for the next person on this tablet
@@ -183,7 +183,7 @@ async function signOut() {
         // No `account` option: that makes MSAL clear every cached account, not just one.
         await myMSALObj.logoutRedirect({
             postLogoutRedirectUri: '/',
-            logoutHint: account ? account.username : undefined,
+            logoutHint: username,
         });
     } catch (error) {
         // Most likely offline. The cache is already cleared, so this device is signed out regardless.

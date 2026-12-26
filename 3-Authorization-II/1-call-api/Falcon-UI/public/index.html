@@ -152,6 +152,8 @@
     <script type="text/javascript" src="./claimUtils.js"></script>
     <script type="text/javascript" src="./jwtUtils.js"></script>
     <script type="text/javascript" src="./fetch.js"></script>
+    <!-- session.js: the sign-in signal shared with AuthWeb Hub and every other app. -->
+    <script type="text/javascript" src="./session.js"></script>
     <!-- spoke.js: this app's entire auth client — gets tokens from AuthWeb Hub via full-page round
          trips, never from a local MSAL instance (there isn't one). Needs AUTHWEB_HUB_URL/THIS_APP above. -->
     <script type="text/javascript" src="./spoke.js"></script>
@@ -159,7 +161,7 @@
     <!-- Applies apps.js's identity (name/icon/color, cross-app links) to the page. Runs after
          switcher.js since it reuses switcher.js's setBrand()/showBlueFlamesSection(). -->
     <script type="text/javascript" src="./ui-identity.js"></script>
-    <!-- Kiosk hardening: inactivity auto sign-out (needs isSignedIn()/signOutOfSpoke() from spoke.js above) -->
+    <!-- Kiosk hardening: inactivity auto sign-out (warns before session.js ends an idle session) -->
     <script type="text/javascript" src="./idleLogout.js"></script>
 </body>
 </html>

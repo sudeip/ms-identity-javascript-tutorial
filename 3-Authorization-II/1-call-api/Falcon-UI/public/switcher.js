@@ -151,7 +151,7 @@ function endpointForResource(resourceKey) {
 }
 
 /**
- * Gets a token for the given resource (from this tab's short-lived cache, or
+ * Gets a token for the given resource (from this app's cache, or
  * by sending the browser to AuthWeb Hub — see spoke.js) and, once one is in
  * hand, calls that resource's API and renders both into its tab.
  * @param {string} app - 'own' or 'graph' (key into APPS, also the data-app value)
@@ -194,9 +194,11 @@ document.getElementById('clear-network-log').addEventListener('click', () => cle
  *   1. A fresh token just arrived in the URL fragment (#authweb_token=...) —
  *      cache it, sign the UI in, and render whichever tab ('own'/'graph')
  *      was pending when this tab sent the browser to AuthWeb.
- *   2. No incoming fragment, but this tab already has a still-fresh cached
- *      token — sign the UI in and refresh the 'own' tab's data.
- *   3. Neither — genuinely nothing cached yet. Send the browser to AuthWeb
+ *   2. The session just ended in another tab or app — show the signed-out
+ *      screen and wait for the user.
+ *   3. This app already has a usable token for the current session — sign the
+ *      UI in and refresh the 'own' tab's data.
+ *   4. None of these — nothing usable cached. Send the browser to AuthWeb
  *      for THIS_APP's own resource; if AuthWeb has a live session this
  *      bounces straight back with no visible interaction beyond a brief
  *      page flash (mirrors the old per-app ssoSilent()/prompt:'none' cross-
@@ -220,6 +222,12 @@ document.getElementById('clear-network-log').addEventListener('click', () => cle
         return;
     }
 
+    if (takeSignedOutNotice()) {
+        welcomeDiv.textContent = "You've been signed out. Select Sign-in to continue.";
+        welcomeDiv.classList.remove('d-none');
+        return;
+    }
+
     const cachedOwn = getCachedToken(THIS_APP.resourceKey);
     if (cachedOwn) {
         signInUIWithCachedEntry(cachedOwn, 'own');
@@ -229,33 +237,9 @@ document.getElementById('clear-network-log').addEventListener('click', () => cle
     getTokenForResource(THIS_APP.resourceKey, 'own'); // navigates to AuthWeb Hub — nothing more happens on this page
 })();
 
-/** Shared by the page-load bootstrap above and handleCrossTabTokenChange() below. */
 function signInUIWithCachedEntry(entry, resumeTab) {
     welcomeUser(entry.username || 'BlueFlames user');
     const decodedIdToken = entry.idToken ? decodeJwtParts(entry.idToken) : null;
     updateTable(decodedIdToken ? decodedIdToken.payload : {}, entry.idToken);
     callBlueFlamesApp(resumeTab);
-}
-
-function resetToSignedOutUI() {
-    signInButton.classList.remove('d-none');
-    signOutButton.classList.add('d-none');
-    titleDiv.classList.remove('d-none');
-    welcomeDiv.classList.add('d-none');
-    document.getElementById('blueflames-section').classList.add('d-none');
-}
-
-/**
- * Called by spoke.js's 'storage' listener whenever a SIBLING tab of this same
- * spoke app changes the shared token cache — most notably, hits Sign-out.
- * Reflects that here immediately rather than waiting for this tab's own
- * cached token to naturally expire before it notices anything changed.
- */
-function handleCrossTabTokenChange() {
-    const cachedOwn = getCachedToken(THIS_APP.resourceKey);
-    if (cachedOwn) {
-        signInUIWithCachedEntry(cachedOwn, 'own');
-    } else if (!isSignedIn()) {
-        resetToSignedOutUI();
-    }
 }

@@ -11,7 +11,7 @@
  * Neither is a credential: they grant no access, and no API may accept them as
  * proof of identity. AuthWeb creates the session; any app may end it.
  *
- * This file has no AuthWeb-specific code, so spokes can use the same copy.
+ * This file is IDENTICAL in AuthWeb and every spoke. Change them together.
  */
 
 // Parent domain shared by AuthWeb and every spoke, e.g. 'company.com'. Leave
@@ -37,10 +37,15 @@ function readSessionCookie(name) {
     return entry ? entry.slice(name.length + 1) : null;
 }
 
+/** Milliseconds since the user last did something in any app. */
+function getIdleTime() {
+    return Date.now() - Number(readSessionCookie(SESSION_ACTIVITY_COOKIE));
+}
+
 /** @returns {'active'|'idle'|'none'} */
 function getSessionState() {
     if (!readSessionCookie(SESSION_ID_COOKIE)) return 'none';
-    const idleFor = Date.now() - Number(readSessionCookie(SESSION_ACTIVITY_COOKIE));
+    const idleFor = getIdleTime();
     // A time well in the future means the device clock moved. Treat it as idle,
     // or the session might never time out.
     return idleFor < SESSION_IDLE_LIMIT_MS && idleFor > -60 * 1000 ? 'active' : 'idle';
@@ -66,7 +71,7 @@ function endSession() {
 /** Records user activity. Never revives a session that has already gone idle. */
 function touchSession() {
     if (getSessionState() !== 'active') return;
-    if (Date.now() - Number(readSessionCookie(SESSION_ACTIVITY_COOKIE)) < SESSION_ACTIVITY_WRITE_MS) return;
+    if (getIdleTime() < SESSION_ACTIVITY_WRITE_MS) return;
     writeSessionCookie(SESSION_ACTIVITY_COOKIE, Date.now());
 }
 
