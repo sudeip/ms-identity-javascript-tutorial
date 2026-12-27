@@ -18,7 +18,9 @@
             "url": "http://localhost:3000",
             "bffUrl": "http://localhost:6060",
             "appId": "",
-            "bffId": ""
+            "appIdUri": "api://",
+            "bffId": "",
+            "bffIdUri": "api://"
         },
         "phoenix": {
             "name": "App Two",
@@ -29,7 +31,9 @@
             "url": "http://localhost:4000",
             "bffUrl": "http://localhost:5050",
             "appId": "",
-            "bffId": ""
+            "appIdUri": "api://",
+            "bffId": "",
+            "bffIdUri": "api://"
         },
         "falcon": {
             "name": "App Three",
@@ -40,7 +44,9 @@
             "url": "http://localhost:4500",
             "bffUrl": "http://localhost:7070",
             "appId": "",
-            "bffId": ""
+            "appIdUri": "api://",
+            "bffId": "",
+            "bffIdUri": "api://"
         }
     }
 }

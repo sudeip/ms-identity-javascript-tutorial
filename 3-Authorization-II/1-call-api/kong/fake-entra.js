@@ -7,7 +7,7 @@ const crypto = require('crypto');
 
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
-/** `clients` maps an app's client id to { secret, bff, role }: the one BFF it may call, as set up in Entra. */
+/** `clients` maps an app's client id to { secret, bff, bffUri, role }: the one BFF it may call, as set up in Entra. */
 function startFakeEntra({ port, authority, clients = {} }) {
     const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
     const tokenRequests = [];
@@ -43,9 +43,8 @@ function startFakeEntra({ port, authority, clients = {} }) {
                 tokenRequests.push(params);
                 const client = clients[params.client_id];
                 if (!client || params.client_secret !== client.secret) return send({ error: 'invalid_client' }, 401);
-                const aud = params.scope.match(/api:\/\/([^/ ]+)\/\.default/)[1];
-                if (aud !== client.bff) return send({ error: 'invalid_grant' }, 400); // "Assignment required"
-                return send({ token_type: 'Bearer', expires_in: 3600, access_token: mint({ aud, azp: params.client_id, roles: [client.role] }) });
+                if (params.scope !== `${client.bffUri}/.default`) return send({ error: 'invalid_grant' }, 400); // "Assignment required"
+                return send({ token_type: 'Bearer', expires_in: 3600, access_token: mint({ aud: client.bff, azp: params.client_id, roles: [client.role] }) });
             }
             return send({}, 404);
         });

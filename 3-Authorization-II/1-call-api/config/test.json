@@ -18,7 +18,9 @@
             "url": "http://localhost:3000",
             "bffUrl": "http://localhost:6060",
             "appId": "00000000-0000-4000-8000-000000000011",
-            "bffId": "00000000-0000-4000-8000-000000000021"
+            "appIdUri": "api://Acme-Orchid-API",
+            "bffId": "00000000-0000-4000-8000-000000000021",
+            "bffIdUri": "api://Acme-Orchid-BFF"
         },
         "phoenix": {
             "name": "Maple Leaf",
@@ -29,7 +31,9 @@
             "url": "http://localhost:4000",
             "bffUrl": "http://localhost:5050",
             "appId": "00000000-0000-4000-8000-000000000012",
-            "bffId": "00000000-0000-4000-8000-000000000022"
+            "appIdUri": "api://Acme-Maple-API",
+            "bffId": "00000000-0000-4000-8000-000000000022",
+            "bffIdUri": "api://Acme-Maple-BFF"
         },
         "falcon": {
             "name": "Cedar",

@@ -8,6 +8,7 @@ their tokens from it and hold **no Entra ID configuration of their own**.
 1. [How the token gets from AuthWeb Hub to a spoke](#how-the-token-gets-from-authweb-hub-to-a-spoke)
 1. [Prerequisites](#prerequisites)
 1. [Install](#install)
+1. [Move to another tenant](#move-to-another-tenant)
 1. [Register the apps in Entra ID](#register-the-apps-in-entra-id)
 1. [Configure](#configure)
 1. [Run](#run)
@@ -110,7 +111,7 @@ tab. Falcon then reads the fragment and writes the token into its own localStora
 
 3. **The Hub gets the token from its MSAL cache.** `resolveBrokerRequest` handles three cases:
    - **Nobody signed in:** shows the Sign-in button. The pending request resumes after login.
-   - **Signed in:** `acquireTokenSilent({ scopes: ['api://<falcon>/access_as_user'] })` returns
+   - **Signed in:** `acquireTokenSilent({ scopes: ['<falcon appIdUri>/access_as_user'] })` returns
      a cached token or refreshes it silently.
    - **Interaction required:** calls `acquireTokenRedirect` and resumes the same request when the browser returns.
 
@@ -179,7 +180,8 @@ API until it expires.
 
 - Node.js 18+ (`node -v`)
 - VS Code, recommended extensions: `ms-vscode.vscode-js-debug`, `humao.rest-client`
-- A Microsoft Entra ID tenant where you can create app registrations and grant admin consent
+- Docker, for the Kong gateway
+- A Microsoft Entra ID tenant where you can create app registrations and grant admin consent. In a company tenant you may need an admin for this.
 
 ---
 
@@ -198,15 +200,30 @@ Among the UI apps, only `AuthWeb-Hub` uses `@azure/msal-browser`. The spokes don
 
 ---
 
+## Move to another tenant
+
+1. [Register the apps](#register-the-apps-in-entra-id) in the new tenant: seven registrations.
+2. [Add an environment](#add-an-environment): one settings file and one secrets file. No code changes.
+3. Run `node config/use.js <name>`, then restart everything (**Stop**, then **F5**).
+
+To go back, run `node config/use.js blueflames` and restart. On a new machine, also do [Install](#install), and copy over
+`.vscode/`, your `config/<name>.json` and `kong/.env.<name>`, which are not in git.
+
+---
+
 ## Register the apps in Entra ID
 
-Go to [entra.microsoft.com](https://entra.microsoft.com) → **App registrations**.
+Go to [entra.microsoft.com](https://entra.microsoft.com) → **App registrations**. Every tenant needs its own seven
+registrations: AuthWeb, and an `-API` and a `-BFF` for each app.
+
+The names below are only labels, so use your own if you like. `<App>` is the start of the app's role names, such as
+`Titan` or `GamePlan`. It must match that app's `rolePrefix` in the environment file.
 
 ### 1. BlueFlames-AuthWeb (the one SPA)
 
 1. **New registration** → Name `BlueFlames-AuthWeb` → *Accounts in this organizational directory only*.
-2. Redirect URI: platform **Single-page application** → `http://localhost:3900`.
-3. Copy the **Application (client) ID** and **Directory (tenant) ID**.
+2. Redirect URI: platform **Single-page application** → `http://localhost:3900`, or the real `hub.url` when not on localhost.
+3. Copy the **Application (client) ID** (`hub.clientId`) and **Directory (tenant) ID** (`tenantId`).
 4. **API permissions** → Microsoft Graph → Delegated → `User.Read`.
 
 This is the **only** redirect URI in the whole demo. The spoke origins (`:3000`, `:4000`, `:4500`)
@@ -217,28 +234,29 @@ are never registered.
 Do this for `BlueFlames-Titan-API`, `BlueFlames-Phoenix-API` and `BlueFlames-Falcon-API`:
 
 1. **New registration**, this directory only, no redirect URI.
-2. Copy the **Application (client) ID**.
-3. **Expose an API** → set the Application ID URI (accept the `api://<client-id>` default).
-4. **Add a scope** `access_as_user`, consent *Admins and users*, state *Enabled*.
-5. **Manifest** → set `requestedAccessTokenVersion` to `2`.
+2. Copy the **Application (client) ID** (the app's `appId`).
+3. **Manifest** → set `requestedAccessTokenVersion` to `2`. Do this before the next step: tenants can block an `api://` name that has no ID in it, but [version 2 apps are exempt by default](https://learn.microsoft.com/en-us/entra/identity-platform/identifier-uri-restrictions).
+4. **Expose an API** → **Application ID URI** → replace Entra's suggestion with `api://<registration name>`, such as `api://BlueFlames-Titan-API` (the app's `appIdUri`). It can't contain spaces.
+5. **Add a scope** `access_as_user`, consent *Admins and users*, state *Enabled*.
 6. **App roles** → add `<App>.Viewer` and `<App>.Admin` for *Users/Groups*, such as `Titan.Viewer`. Assign users to them under **Enterprise applications** → the app → **Users and groups**.
-7. **Certificates & secrets** → add a client secret. Its value goes in `kong/.env.<environment>` and nowhere else.
+7. **Certificates & secrets** → add a client secret. Copy its **Value**, not its Secret ID, straight away: Entra shows it only once. It goes in `kong/.env.<environment>` and nowhere else.
 
 ### 3. Grant AuthWeb access to all three APIs
 
 In **BlueFlames-AuthWeb** → **API permissions** → **Add a permission** → *My APIs* → add
 `access_as_user` from each of the three APIs → **Grant admin consent for &lt;tenant&gt;**.
 
+AuthWeb's final permissions list: `User.Read`, `Titan-API/access_as_user`, `Phoenix-API/access_as_user`, `Falcon-API/access_as_user`.
+
 ### 4. The three BFFs
 
 Do this for `BlueFlames-Titan-BFF`, `BlueFlames-Phoenix-BFF` and `BlueFlames-Falcon-BFF`:
 
-1. **New registration**, this directory only, no redirect URI. Set the Application ID URI and token version `2` as above.
-2. **App roles** → add `<App>.Invoke` for *Applications*.
-3. **Enterprise applications** → the BFF → **Properties** → **Assignment required** = *Yes*.
-4. In the matching `-API` registration: **API permissions** → *My APIs* → the BFF → *Application permissions* → `<App>.Invoke` → **Grant admin consent**.
-
-AuthWeb's final permissions list: `User.Read`, `Titan-API/access_as_user`, `Phoenix-API/access_as_user`, `Falcon-API/access_as_user`.
+1. **New registration**, this directory only, no redirect URI. Copy the **Application (client) ID** (the app's `bffId`).
+2. Set token version `2`, then the Application ID URI, as in steps 3 and 4 above: `api://BlueFlames-Titan-BFF`, for example (the app's `bffIdUri`). No scope is needed.
+3. **App roles** → add `<App>.Invoke` for *Applications*.
+4. **Enterprise applications** → the BFF → **Properties** → **Assignment required** = *Yes*.
+5. In the matching `-API` registration: **API permissions** → *My APIs* → the BFF → *Application permissions* → `<App>.Invoke` → **Grant admin consent**.
 
 ---
 
@@ -258,31 +276,42 @@ Everything that changes between tenants is in one file per environment, plus one
    cp config/example.json config/contoso.json
    cp kong/.env.example kong/.env.contoso
    ```
-2. Fill them in:
+2. Fill in `config/contoso.json`. On localhost, leave the URLs and `sessionCookieDomain` as they are.
 
    | Field | Value |
    |---|---|
    | `brand` | The name for the whole suite, shown as "BlueFlames" here |
-   | `tenantId` | Directory (tenant) ID |
+   | `tenantId` | Directory (tenant) ID, from Entra → **Overview** |
    | `sessionCookieDomain` | Parent domain of all the apps, such as `company.com`. Empty on localhost. |
    | `gatewayUrl` | Where browsers reach Kong |
-   | `hub.name`, `hub.url`, `hub.clientId` | The sign-in app: AuthWeb |
+   | `hub.name`, `hub.url` | What the sign-in app is called, and where it runs |
+   | `hub.clientId` | Client ID of the AuthWeb registration |
    | `name`, `icon`, `colorStart`, `colorEnd` | How the app looks. The name also sets its gateway path: "Game Plan" is `/game-plan`. |
    | `rolePrefix` | The first part of the app's Entra roles: `Titan` for `Titan.Viewer`, `Titan.Admin` and `Titan.Invoke` |
    | `url`, `bffUrl` | Where the app and its BFF run |
    | `appId` | Client ID of the app's `-API` registration |
+   | `appIdUri` | That registration's Application ID URI, such as `api://BlueFlames-Titan-API` |
    | `bffId` | Client ID of the app's `-BFF` registration |
+   | `bffIdUri` | That registration's Application ID URI |
 
-3. Switch to it, then restart everything:
+3. Fill in `kong/.env.contoso` with the client secret **Value** from each `-API` registration. The variables stay
+   `TITAN_APP_SECRET`, `PHOENIX_APP_SECRET` and `FALCON_APP_SECRET`, even if you rename the apps.
+
+4. Switch to it, then restart everything:
    ```bash
    node config/use.js contoso
    ```
+
+If anything is missing, mistyped or used twice, `use.js` lists every field to fix.
 
 `node config/use.js` on its own lists the environments and marks the one in use. The `APP_ENV` variable overrides it,
 which suits servers.
 
 Leave `titan`, `phoenix` and `falcon`, the keys under `apps`, as they are. They tie each entry to its folder and secret
-and are never shown as names. Each registration must use the default `api://<client-id>` Application ID URI.
+and are never shown as names.
+
+`appIdUri` and `bffIdUri` must match Entra exactly. If a registration uses Entra's own `api://<client-id>` form, as the
+`blueflames` ones do, leave the line out. Tokens carry the client ID as `aud` either way, so nothing else changes.
 
 To add a 4th app, add an entry under `apps`, its `-API` and `-BFF` registrations, a secret (in `kong/docker-compose.yml`
 too), and copies of a `-UI` and an `API-` folder with the key changed in `server.js` and `authConfig.js`.
@@ -347,9 +376,9 @@ left hard-coded somewhere fails them.
 |---|---|---|
 | 1 | Open `http://localhost:3000` (Titan) in a fresh tab | Redirects to AuthWeb Hub, which shows **Sign-in** and the banner *"…Titan is waiting for a token — sign in to continue."* |
 | 2 | Click **Sign-in** | Account picker, then **one** consent screen listing Graph, Titan, Phoenix and Falcon (`extraScopesToConsent`) |
-| 3 | Finish sign-in | Back on `:3000`, signed in. `#authweb_token=…` appears briefly, then disappears from the address bar. Token info shows `aud = api://<titan-client-id>`. |
-| 4 | Click **Open Phoenix →** (or open `http://localhost:4000` in the same tab) | Brief flash through `:3900` and back. **No sign-in, no consent.** `aud = api://<phoenix-client-id>` |
-| 5 | Repeat for Falcon (`:4500`) | Same silent round trip, `aud = api://<falcon-client-id>` |
+| 3 | Finish sign-in | Back on `:3000`, signed in. `#authweb_token=…` appears briefly, then disappears from the address bar. Token info shows `aud = <titan's appId>`. |
+| 4 | Click **Open Phoenix →** (or open `http://localhost:4000` in the same tab) | Brief flash through `:3900` and back. **No sign-in, no consent.** `aud = <phoenix's appId>` |
+| 5 | Repeat for Falcon (`:4500`) | Same silent round trip, `aud = <falcon's appId>` |
 | 6 | Click **🧑‍💼 Get My Profile (Graph)** on any spoke | Profile data shown, with no round trip: the Graph token arrived with the app's own token |
 | 7 | Open the spoke's **Network Log** card | Shows `GET http://localhost:3900/?app=<id>&return=…&state=…`. The Hub's own Network Log shows the real `/authorize` and `/token` calls to Entra. |
 | 8 | DevTools → Application → Local Storage on `:4500` | `blueflames.spoke.session` contains only `falconApp` and `graphMe` tokens. No refresh token. |
@@ -359,7 +388,7 @@ left hard-coded somewhere fails them.
 
 ### Pre-demo checklist
 
-- [ ] Only one redirect URI is registered anywhere: `http://localhost:3900`
+- [ ] Only one redirect URI is registered anywhere: the environment's `hub.url`
 - [ ] Admin consent granted for all three APIs on BlueFlames-AuthWeb
 - [ ] `node config/use.js` shows the environment you want
 - [ ] All seven servers and Kong start without errors
@@ -378,6 +407,7 @@ left hard-coded somewhere fails them.
 | Consent screen doesn't list Titan/Phoenix/Falcon | `extraScopesToConsent` is missing, or the permissions weren't granted | Check `loginRequest` in `AuthWeb-Hub/public/authConfig.js` and admin consent |
 | Stuck on the Hub's `/redirect` page | `redirectUri` is `/redirect` instead of `/` | `redirect.html` is blank on purpose. `redirectUri` must be `/`. |
 | Hub always needs interaction | Cookies are blocked, `sessionCookieDomain` is wrong, or `hub.url` points at the wrong host/port | Check that `bf_sid_<environment>` is visible in DevTools on both the Hub and the spoke |
+| `AADSTS500011` or `invalid_resource` at sign-in | `appIdUri` doesn't match the registration | Copy the Application ID URI from **Expose an API**. The same mistake in `bffIdUri` shows up as a 5xx through Kong. |
 | API returns 401 | The token is expired, or not a v2 token | Sign out and in. Check that the `-API` registration has `requestedAccessTokenVersion` set to `2`. |
 | API returns 403 | The user has no role in that app, or their token predates it | Assign `<App>.Viewer` or `<App>.Admin`, then sign out and in |
 | API returns 5xx through Kong | Kong could not get the app's token, or the BFF is not running | Check the secret in `kong/.env.<environment>`, the `<App>.Invoke` permission and its admin consent, and Kong's log |

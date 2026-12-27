@@ -25,7 +25,7 @@ const TENANT = settings.tenantId;
 const AUTHWEB = settings.hub.clientId;
 const FOLDERS = { titan: 'API-Titan', phoenix: 'API-Phoenix', falcon: 'API-Falcon' };
 const APPS = Object.values(settings.apps).map((app) => ({
-    name: app.name, client: app.appId, bff: app.bffId, ui: app.url, port: app.bffPort,
+    name: app.name, client: app.appId, bff: app.bffId, bffUri: app.bffIdUri, ui: app.url, port: app.bffPort,
     path: app.slug, role: app.rolePrefix, secretName: app.secretName, folder: FOLDERS[app.key],
 }));
 const testPort = (app) => app.port + 100; // so a running dev stack is not in the way
@@ -47,7 +47,7 @@ before(async () => {
     entra = await startFakeEntra({
         port: ENTRA_PORT,
         authority,
-        clients: Object.fromEntries(APPS.map((app) => [app.client, { secret: `${app.name}-secret`, bff: app.bff, role: `${app.role}.Invoke` }])),
+        clients: Object.fromEntries(APPS.map((app) => [app.client, { secret: `${app.name}-secret`, bff: app.bff, bffUri: app.bffUri, role: `${app.role}.Invoke` }])),
     });
 
     APPS.forEach((app) => {
@@ -116,7 +116,7 @@ APPS.forEach((app) => {
         const requests = entra.tokenRequests.filter((request) => request.client_id === app.client);
         assert.equal(requests.length, 1);
         assert.equal(requests[0].grant_type, 'client_credentials');
-        assert.equal(requests[0].scope, `api://${app.bff}/.default`);
+        assert.equal(requests[0].scope, `${app.bffUri}/.default`);
     });
 
     const refused = [

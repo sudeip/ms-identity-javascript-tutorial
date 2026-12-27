@@ -46,6 +46,12 @@ function findProblems(config) {
     ['tenantId', ...ids].forEach((field) => check(field, (id) => GUID.test(id), 'is not a valid ID'));
     unique(ids, 'ID', (id) => String(id).toLowerCase()); // a repeated ID could let one app's users into another
 
+    // Optional: Entra's own default, api://<client id>, applies when left out.
+    const uriFields = appFields('appIdUri', 'bffIdUri');
+    const isIdUri = (uri) => /^(api|https):\/\/[^\s/]+(\/[^\s/]+)*$/.test(uri);
+    uriFields.filter((field) => value(field) !== undefined).forEach((field) => check(field, isIdUri, 'must look like api://registration-name'));
+    unique(uriFields, 'Application ID URI');
+
     const pages = ['hub.url', ...appFields('url')];
     const urls = [...pages, 'gatewayUrl', ...appFields('bffUrl')];
     const isOrigin = (url) => {
@@ -85,6 +91,9 @@ function loadConfig(environment = activeEnvironment()) {
         const slug = slugOf(app.name);
         return [key, {
             ...app,
+            // Only for asking Entra for a token. The token itself always names the client ID.
+            appIdUri: app.appIdUri || `api://${app.appId}`,
+            bffIdUri: app.bffIdUri || `api://${app.bffId}`,
             key,
             id: index + 1, // what a spoke sends AuthWeb as ?app=<id>
             slug, // the gateway path, e.g. /titan
@@ -126,7 +135,7 @@ function browserScript(config, appKey) {
         settings.entra = {
             clientId: config.hub.clientId,
             authority: config.authority,
-            scopes: Object.fromEntries(Object.values(config.apps).map((app) => [app.resourceKey, `api://${app.appId}/access_as_user`])),
+            scopes: Object.fromEntries(Object.values(config.apps).map((app) => [app.resourceKey, `${app.appIdUri}/access_as_user`])),
         };
     }
     return `const APP_CONFIG = ${JSON.stringify(settings, null, 4)};\n`;

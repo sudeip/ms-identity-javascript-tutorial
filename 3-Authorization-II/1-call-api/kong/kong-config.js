@@ -77,7 +77,7 @@ function buildKongConfig(config) {
                             grant_type: 'client_credentials',
                             client_id: app.appId,
                             client_secret: `{vault://env/${app.secretName.toLowerCase().replaceAll('_', '-')}}`,
-                            scopes: [`api://${app.bffId}/.default`],
+                            scopes: [`${app.bffIdUri}/.default`],
                         },
                     },
                 },
