@@ -20,7 +20,8 @@ function base64UrlDecode(base64Url) {
     if (paddingNeeded) {
         base64 += '='.repeat(4 - paddingNeeded);
     }
-    return atob(base64);
+    // atob() gives bytes; decode them as UTF-8, or "José" comes out garbled.
+    return decodeURIComponent(Array.from(atob(base64), (char) => `%${char.charCodeAt(0).toString(16).padStart(2, '0')}`).join(''));
 }
 
 /**

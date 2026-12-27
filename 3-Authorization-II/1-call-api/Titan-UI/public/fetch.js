@@ -30,7 +30,9 @@ function callApi(method, endpoint, token, data = null) {
             // Our APIs send { error: 'text' }; Microsoft Graph sends { error: { message } }.
             const detail = body && body.error && (body.error.message || body.error);
             const reason = { 401: 'Your sign-in was not accepted', 403: "You don't have permission" }[response.status] || 'The request failed';
-            throw new Error(`${reason} (${response.status}${typeof detail === 'string' ? `: ${detail}` : ''})`);
+            const error = new Error(`${reason} (${response.status}${typeof detail === 'string' ? `: ${detail}` : ''})`);
+            error.status = response.status;
+            throw error;
         }
         return body === null ? response : body;
     });

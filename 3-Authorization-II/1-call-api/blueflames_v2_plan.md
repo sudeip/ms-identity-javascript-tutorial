@@ -87,7 +87,7 @@ App roles are a better fit than group claims, which Entra leaves out of a JWT wh
 
 Both come from Microsoft Graph using the `User.Read` permission v1 already has:
 
-- `GET /me?$select=displayName,jobTitle,mail`
+- `GET /me?$select=displayName,jobTitle`
 - `GET /me/photos/96x96/$value`
 
 The hub returns the Graph token alongside the app's token. The spoke calls Graph once, then caches the result with its session so logout deletes it too. Show initials when there is no photo (404), and hide the title when it is empty.
@@ -141,9 +141,8 @@ When deploying, set `SESSION_COOKIE_DOMAIN` in every copy of `session.js` to the
 The flows table passes in Chrome against a simulated Entra. Still to test: a real Entra account, other browsers, and real subdomains (Phase 0).
 
 ### Phase 4: Permissions and profile
-- [ ] Add app roles and the gateway, following `blueflames_gateway_plan.md`.
-- [ ] Add name, job title and photo to the spoke header.
-- [ ] Repeat for the other apps.
+- [x] Add app roles and the gateway, following `blueflames_gateway_plan.md`.
+- [x] Add name, job title and photo to the spoke header (`profile.js`), in all three apps.
 
 ### Phase 5: Test and roll out
 - [ ] Automate the flows table with Playwright, using two tabs and two apps.

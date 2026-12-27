@@ -46,6 +46,49 @@
     box-shadow: 0 2px 6px rgba(0, 0, 0, .15);
 }
 
+/* ── Signed-in user, in the header ────────────────────────────────────── */
+
+.profile {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    margin: 0 .75rem 0 .25rem;
+    color: #fff;
+}
+
+.profile-avatar {
+    flex: none;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+#profile-initials {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, .3);
+    font-weight: 600;
+}
+
+/* Bootstrap's .d-none is already !important, so it still wins over the rules above. */
+
+.profile-text {
+    max-width: 14rem;
+    line-height: 1.2;
+}
+
+.profile-name,
+.profile-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.profile-name { font-weight: 600; }
+.profile-title { font-size: .8rem; }
+
 /* ── BlueFlames App Switcher demo ─────────────────────────────────────── */
 
 .blueflames-card {

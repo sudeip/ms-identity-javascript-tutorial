@@ -132,7 +132,7 @@ tab. Falcon then reads the fragment and writes the token into its own localStora
 | Hub localStorage (`:3900`) | MSAL cache keys | The real sign-in: accounts, ID/access/refresh tokens |
 | Hub localStorage (`:3900`) | `authweb.session` | Which session and user the MSAL cache belongs to |
 | Hub sessionStorage (`:3900`) | `authweb.broker.pending` | The spoke request being handled, kept across a sign-in trip |
-| Spoke localStorage (e.g. `:4500`) | `blueflames.spoke.session` | `{ sid, tokens }`: access tokens for this spoke's API and Graph. **Never a refresh token.** |
+| Spoke localStorage (e.g. `:4500`) | `blueflames.spoke.session` | `{ sid, tokens, profile }`: access tokens for this spoke's API and Graph, plus the user's name, job title and photo. **Never a refresh token.** |
 | Spoke sessionStorage | `blueflames.spoke.pendingTab`, `.pendingRequest` | This tab's own round trip: which tab to reopen, and the `state` it expects back |
 | Browser cookie (`login.microsoftonline.com`) | Entra session cookie | Entra ID's own session, ended by Sign-out |
 
@@ -365,6 +365,7 @@ node --test kong/gateway.test.js     # needs Docker, but no tenant or secrets
 │       ├── apps.js
 │       ├── spoke.js              ← redirect to Hub, read fragment, per-tab token cache, sign-out
 │       ├── switcher.js           ← page-load bootstrap, picks up after the round trip
+│       ├── profile.js            ← name, job title and photo in the header, from Graph
 │       └── fetch.js, jwtUtils.js, ui.js, ui-identity.js, idleLogout.js, networkLog.js, claimUtils.js
 ├── API-Titan/ API-Phoenix/ API-Falcon/   ← BFFs, same code (:6060 / :5050 / :7070)
 ├── kong/                         ← gateway config, secrets template, gateway tests (:8000)

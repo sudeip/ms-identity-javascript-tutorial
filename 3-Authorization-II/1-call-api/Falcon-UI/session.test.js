@@ -176,6 +176,86 @@ describe('roles', () => {
     });
 });
 
+describe('profile in the header', () => {
+    const PHOTO = [255, 216, 255, 0];
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    const jpeg = () => new Response(Uint8Array.from(PHOTO), { headers: { 'content-type': 'image/jpeg' } });
+    const idToken = ['{}', JSON.stringify({ name: 'José Lee' }), ''].map((part) => Buffer.from(part).toString('base64url')).join('.');
+
+    /** `details` and `photo` make Graph's two replies; every other call hangs. */
+    async function openWithGraph({ details = () => json({ displayName: 'Sam Lee', jobTitle: 'Barista' }), photo = jpeg, stored, duringCall } = {}) {
+        const calls = [];
+        const respond = async (url, { headers }) => {
+            if (!url.startsWith('https://graph.microsoft.com/')) return new Promise(() => {});
+            calls.push({ url, token: headers.get('Authorization') });
+            await settle();
+            if (duringCall) duringCall(page);
+            return url.includes('/photos/') ? photo() : details();
+        };
+        const tokens = { [OWN]: { ...entry('sam'), idToken }, graphMe: entry('graph') };
+        const page = openSpoke({ cookie: 's1', stored: stored || { sid: 's1', tokens }, respond });
+        const atOnce = page.text('profile-name');
+        await settle();
+        await settle();
+        await settle();
+        const shown = (id) => !page.window.document.getElementById(id).classList.contains('d-none');
+        return { page, calls, atOnce, shown, name: page.text('profile-name'), title: page.text('profile-title') };
+    }
+
+    it('shows the name at once, then the title and photo, and saves them with the session', async () => {
+        const { page, calls, atOnce, shown, name, title } = await openWithGraph();
+        expect(atOnce).toBe('José Lee');
+        expect([name, title]).toEqual(['Sam Lee', 'Barista']);
+        expect(shown('profile-photo')).toBe(true);
+        expect(shown('profile-initials')).toBe(false);
+        expect(page.window.document.getElementById('profile-photo').src).toBe(`data:image/jpeg;base64,${Buffer.from(PHOTO).toString('base64')}`);
+        expect(calls.map((call) => call.token)).toEqual(['Bearer graph-token', 'Bearer graph-token']);
+        expect(page.stored()).toMatchObject({ profile: { name: 'Sam Lee', title: 'Barista' }, tokens: { [OWN]: { username: 'sam' } } });
+
+        const second = await openWithGraph({ stored: page.stored() });
+        expect(second.calls).toEqual([]);
+        expect([second.name, second.shown('profile-photo')]).toEqual(['Sam Lee', true]);
+
+        second.page.run(`cacheToken('graphMe', { accessToken: 'new' })`); // a token refresh keeps the profile
+        expect(second.page.stored().profile.name).toBe('Sam Lee');
+        second.page.run('signOutOfSpoke()');
+        expect(second.page.stored()).toBeNull();
+    });
+
+    it('shows initials when there is no photo, and no title when it is empty', async () => {
+        const { page, shown } = await openWithGraph({ details: () => json({ displayName: 'Sam Lee', jobTitle: null }), photo: () => json({}, 404) });
+        expect(shown('profile-photo')).toBe(false);
+        expect(page.text('profile-initials')).toBe('SL');
+        expect(shown('profile-title')).toBe(false);
+        expect(page.stored().profile.photo).toBeNull(); // known to have none, so not asked again
+    });
+
+    it.each([
+        ['the photo', { photo: () => json({}, 503) }, ['Sam Lee', 'Barista']],
+        ['the details', { details: () => json({}, 503) }, ['José Lee', '']],
+    ])('keeps the rest, and tries again next time, when %s cannot be loaded', async (what, options, expected) => {
+        const { page, name, title } = await openWithGraph(options);
+        expect([name, title]).toEqual(expected);
+        expect(page.stored().profile).toBeUndefined();
+    });
+
+    it("does not show or save the previous user's profile when someone else signs in meanwhile", async () => {
+        const { page, name } = await openWithGraph({ duringCall: (current) => current.run("startSession('s2')") });
+        expect(name).toBe('José Lee');
+        expect(page.stored().profile).toBeUndefined();
+    });
+
+    it('still shows the name without a Graph token, and does not redirect for one', () => {
+        const page = openSpoke({ cookie: 's1', stored: session('s1') });
+        expect(page.text('profile-name')).toBe('sam');
+        expect(page.askedAuthWeb()).toBe(false);
+    });
+
+    it.each([['Sam Lee', 'SL'], ['Ana Maria de Souza', 'AS'], ['Sam Lee (Contractor)', 'SL'], ['élodie', 'É'], ['sam@x.example', 'S'], ['123', '?']])('initials of %s are %s', (name, initials) => {
+        expect(openSpoke().run(`getInitials(${JSON.stringify(name)})`)).toBe(initials);
+    });
+});
+
 describe('API errors', () => {
     const respondWith = (status, body) => async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 

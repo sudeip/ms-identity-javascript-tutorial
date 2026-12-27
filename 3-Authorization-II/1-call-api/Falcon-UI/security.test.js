@@ -103,7 +103,7 @@ describe('rendering', () => {
 
         page.window.renderClaimsInto(page.window.document.getElementById('own-claims'), { custom: payload });
         expect(page.text('own-claims')).toContain(payload);
-        expect(page.window.document.querySelector('img')).toBeNull();
+        expect(page.window.document.querySelector('img:not(#profile-photo)')).toBeNull();
     });
 });
 

@@ -30,6 +30,15 @@
         <a class="navbar-brand" href="#" id="app-navbar-brand"></a>
         <div class="navbar-collapse justify-content-end">
             <span id="cross-app-links"></span>
+            <!-- Filled in by profile.js. alt is empty because the name is next to the photo. -->
+            <div id="profile" class="profile d-none">
+                <img id="profile-photo" class="profile-avatar d-none" alt="">
+                <span id="profile-initials" class="profile-avatar" aria-hidden="true"></span>
+                <div class="profile-text">
+                    <div id="profile-name" class="profile-name"></div>
+                    <div id="profile-title" class="profile-title d-none"></div>
+                </div>
+            </div>
             <button type="button" id="signIn" class="btn btn-secondary">Sign-in</button>
             <button type="button" id="signOut" class="btn btn-danger d-none">🔒 Sign-out (End Shift)</button>
         </div>
@@ -161,6 +170,8 @@
     <!-- spoke.js: this app's entire auth client — gets tokens from AuthWeb Hub via full-page round
          trips, never from a local MSAL instance (there isn't one). Needs AUTHWEB_HUB_URL/THIS_APP above. -->
     <script type="text/javascript" src="./spoke.js"></script>
+    <!-- profile.js: name, job title and photo in the header. -->
+    <script type="text/javascript" src="./profile.js"></script>
     <script type="text/javascript" src="./switcher.js"></script>
     <!-- Applies apps.js's identity (name/icon/color, cross-app links) to the page. Runs after
          switcher.js since it reuses switcher.js's setBrand()/showBlueFlamesSection(). -->

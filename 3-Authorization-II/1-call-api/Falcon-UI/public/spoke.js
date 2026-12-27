@@ -19,7 +19,7 @@
  * couple of seconds in an open tab.
  */
 
-const SPOKE_SESSION_KEY = 'blueflames.spoke.session'; // { sid, tokens: { [resourceKey]: { accessToken, idToken, username, expiresOn } } }
+const SPOKE_SESSION_KEY = 'blueflames.spoke.session'; // { sid, profile, tokens: { [resourceKey]: { accessToken, idToken, username, expiresOn } } }
 
 // Below: sessionStorage, because each belongs to one tab's own round trip.
 const SPOKE_PENDING_TAB_KEY = 'blueflames.spoke.pendingTab'; // 'own' | 'graph' — which tab to resume into after a round trip
@@ -32,20 +32,33 @@ const SPOKE_MAX_FAILED_REPLIES = 2;
 
 let leavingPage = false; // a redirect to AuthWeb has started; ignore session changes
 
-/** This app's tokens for the current session. Deletes any that belong to a session that has ended. */
-function loadSpokeTokens() {
+/** What this app has saved for the current session. Deletes anything from a session that has ended. */
+function loadSpokeSession() {
     try {
         const session = JSON.parse(localStorage.getItem(SPOKE_SESSION_KEY));
-        if (session && session.sid && session.sid === getActiveSessionId()) return session.tokens || {};
+        if (session && session.sid && session.sid === getActiveSessionId()) return { tokens: {}, ...session };
     } catch (error) {
         // unreadable — treat it as no session
     }
     localStorage.removeItem(SPOKE_SESSION_KEY);
-    return {};
+    return { tokens: {} };
+}
+
+function saveSpokeSession(changes) {
+    localStorage.setItem(SPOKE_SESSION_KEY, JSON.stringify({ ...loadSpokeSession(), ...changes, sid: getActiveSessionId() }));
+}
+
+/** The user's name, job title and photo (profile.js), or null if not loaded yet. */
+function getSavedProfile() {
+    return loadSpokeSession().profile || null;
+}
+
+function saveProfile(profile) {
+    saveSpokeSession({ profile });
 }
 
 function getCachedToken(resourceKey) {
-    const entry = loadSpokeTokens()[resourceKey];
+    const entry = loadSpokeSession().tokens[resourceKey];
     if (!entry) return null;
     // 60s safety margin before expiry, same idea as MSAL's own default token refresh buffer.
     if (entry.expiresOn && Date.now() > entry.expiresOn - 60000) return null;
@@ -53,9 +66,7 @@ function getCachedToken(resourceKey) {
 }
 
 function cacheToken(resourceKey, entry) {
-    const tokens = loadSpokeTokens();
-    tokens[resourceKey] = entry;
-    localStorage.setItem(SPOKE_SESSION_KEY, JSON.stringify({ sid: getActiveSessionId(), tokens }));
+    saveSpokeSession({ tokens: { ...loadSpokeSession().tokens, [resourceKey]: entry } });
 }
 
 /** 128 random bits, as hex. Works without HTTPS, unlike crypto.randomUUID(). */
@@ -207,7 +218,7 @@ function handleSessionChange() {
         signOutOfSpoke();
         return;
     }
-    loadSpokeTokens(); // deletes the ended session's tokens
+    loadSpokeSession(); // deletes the ended session's tokens and profile
     clearNetworkLog();
     if (getSessionState() === 'none') sessionStorage.setItem(SPOKE_SIGNED_OUT_KEY, '1');
     leavingPage = true;

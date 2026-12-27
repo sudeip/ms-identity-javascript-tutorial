@@ -147,7 +147,7 @@ function renderError(app, label, error) {
 
 /** Where a resource's data actually lives — the one bit of non-Entra "config" a spoke still keeps locally. */
 function endpointForResource(resourceKey) {
-    return resourceKey === 'graphMe' ? 'https://graph.microsoft.com/v1.0/me' : THIS_APP.apiEndpoint;
+    return resourceKey === 'graphMe' ? GRAPH_ME_URL : THIS_APP.apiEndpoint;
 }
 
 /**
@@ -241,6 +241,7 @@ function signInUIWithCachedEntry(entry, resumeTab) {
     welcomeUser(entry.username || 'BlueFlames user');
     const decodedIdToken = entry.idToken ? decodeJwtParts(entry.idToken) : null;
     updateTable(decodedIdToken ? decodedIdToken.payload : {}, entry.idToken);
+    showProfile(entry);
     callBlueFlamesApp(resumeTab);
     showRoles();
 }
