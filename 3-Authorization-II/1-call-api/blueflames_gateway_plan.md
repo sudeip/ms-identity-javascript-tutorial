@@ -45,7 +45,7 @@ Seven in total: the original four, plus three for the BFFs.
 | Registration | Status | Purpose |
 |---|---|---|
 | AuthWeb | Exists, unchanged | The only sign-in client |
-| Titan-App, Phoenix-App, Falcon-App | Exist as `BlueFlames-*-API`; rename for clarity | Audience of the user token, home of the **user** roles, and Kong's identity for that app. Add a credential, held only by Kong. |
+| Titan-App, Phoenix-App, Falcon-App | Exist as `titan-api`, `phoenix-api`, `falcon-api` | Audience of the user token, home of the **user** roles, and Kong's identity for that app. Add a credential, held only by Kong. |
 | Titan-BFF (`fd945bd4-347c-47ad-922e-a25f23c8e43e`), Phoenix-BFF (`c4b77e2d-0a74-417a-98ca-11b0e66a6153`), Falcon-BFF (`dbc59f6b-7026-4dcb-bc17-e90c12141137`) | **Created** | Audience of the swapped token. Each has one **application** role, such as `Titan.Invoke`. |
 
 The BFFs need their own registrations so that a user token can never be accepted by a BFF directly. The audience is simply wrong.

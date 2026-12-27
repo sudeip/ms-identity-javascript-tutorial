@@ -18,7 +18,9 @@
             "url": "http://localhost:3000",
             "bffUrl": "http://localhost:6060",
             "appId": "69271258-d8bd-42d0-bed7-7079829e91a2",
-            "bffId": "fd945bd4-347c-47ad-922e-a25f23c8e43e"
+            "appIdUri": "api://titan-api",
+            "bffId": "fd945bd4-347c-47ad-922e-a25f23c8e43e",
+            "bffIdUri": "api://titan-bff"
         },
         "phoenix": {
             "name": "Phoenix",
@@ -29,7 +31,9 @@
             "url": "http://localhost:4000",
             "bffUrl": "http://localhost:5050",
             "appId": "58d35cac-7505-4ab4-82e0-babaa572cb21",
-            "bffId": "c4b77e2d-0a74-417a-98ca-11b0e66a6153"
+            "appIdUri": "api://phoenix-api",
+            "bffId": "c4b77e2d-0a74-417a-98ca-11b0e66a6153",
+            "bffIdUri": "api://phoenix-bff"
         },
         "falcon": {
             "name": "Falcon",
@@ -40,7 +44,9 @@
             "url": "http://localhost:4500",
             "bffUrl": "http://localhost:7070",
             "appId": "07b9051c-9b0c-4370-b53b-89c430ad1c9e",
-            "bffId": "dbc59f6b-7026-4dcb-bc17-e90c12141137"
+            "appIdUri": "api://falcon-api",
+            "bffId": "dbc59f6b-7026-4dcb-bc17-e90c12141137",
+            "bffIdUri": "api://falcon-bff"
         }
     }
 }

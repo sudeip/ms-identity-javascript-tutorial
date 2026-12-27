@@ -219,9 +219,9 @@ registrations: AuthWeb, and an `-API` and a `-BFF` for each app.
 The names below are only labels, so use your own if you like. `<App>` is the start of the app's role names, such as
 `Titan` or `GamePlan`. It must match that app's `rolePrefix` in the environment file.
 
-### 1. BlueFlames-AuthWeb (the one SPA)
+### 1. blueflames (the one SPA)
 
-1. **New registration** → Name `BlueFlames-AuthWeb` → *Accounts in this organizational directory only*.
+1. **New registration** → Name `blueflames` → *Accounts in this organizational directory only*.
 2. Redirect URI: platform **Single-page application** → `http://localhost:3900`, or the real `hub.url` when not on localhost.
 3. Copy the **Application (client) ID** (`hub.clientId`) and **Directory (tenant) ID** (`tenantId`).
 4. **API permissions** → Microsoft Graph → Delegated → `User.Read`.
@@ -231,29 +231,29 @@ are never registered.
 
 ### 2. The three app registrations
 
-Do this for `BlueFlames-Titan-API`, `BlueFlames-Phoenix-API` and `BlueFlames-Falcon-API`:
+Do this for `titan-api`, `phoenix-api` and `falcon-api`:
 
 1. **New registration**, this directory only, no redirect URI.
 2. Copy the **Application (client) ID** (the app's `appId`).
 3. **Manifest** → set `requestedAccessTokenVersion` to `2`. Do this before the next step: tenants can block an `api://` name that has no ID in it, but [version 2 apps are exempt by default](https://learn.microsoft.com/en-us/entra/identity-platform/identifier-uri-restrictions).
-4. **Expose an API** → **Application ID URI** → replace Entra's suggestion with `api://<registration name>`, such as `api://BlueFlames-Titan-API` (the app's `appIdUri`). It can't contain spaces.
+4. **Expose an API** → **Application ID URI** → replace Entra's suggestion with `api://<registration name>`, such as `api://titan-api` (the app's `appIdUri`). It can't contain spaces.
 5. **Add a scope** `access_as_user`, consent *Admins and users*, state *Enabled*.
 6. **App roles** → add `<App>.Viewer` and `<App>.Admin` for *Users/Groups*, such as `Titan.Viewer`. Assign users to them under **Enterprise applications** → the app → **Users and groups**.
 7. **Certificates & secrets** → add a client secret. Copy its **Value**, not its Secret ID, straight away: Entra shows it only once. It goes in `kong/.env.<environment>` and nowhere else.
 
 ### 3. Grant AuthWeb access to all three APIs
 
-In **BlueFlames-AuthWeb** → **API permissions** → **Add a permission** → *My APIs* → add
+In **blueflames** → **API permissions** → **Add a permission** → *My APIs* → add
 `access_as_user` from each of the three APIs → **Grant admin consent for &lt;tenant&gt;**.
 
-AuthWeb's final permissions list: `User.Read`, `Titan-API/access_as_user`, `Phoenix-API/access_as_user`, `Falcon-API/access_as_user`.
+AuthWeb's final permissions list: `User.Read`, `titan-api/access_as_user`, `phoenix-api/access_as_user`, `falcon-api/access_as_user`.
 
 ### 4. The three BFFs
 
-Do this for `BlueFlames-Titan-BFF`, `BlueFlames-Phoenix-BFF` and `BlueFlames-Falcon-BFF`:
+Do this for `titan-bff`, `phoenix-bff` and `falcon-bff`:
 
 1. **New registration**, this directory only, no redirect URI. Copy the **Application (client) ID** (the app's `bffId`).
-2. Set token version `2`, then the Application ID URI, as in steps 3 and 4 above: `api://BlueFlames-Titan-BFF`, for example (the app's `bffIdUri`). No scope is needed.
+2. Set token version `2`, then the Application ID URI, as in steps 3 and 4 above: `api://titan-bff`, for example (the app's `bffIdUri`). No scope is needed.
 3. **App roles** → add `<App>.Invoke` for *Applications*.
 4. **Enterprise applications** → the BFF → **Properties** → **Assignment required** = *Yes*.
 5. In the matching `-API` registration: **API permissions** → *My APIs* → the BFF → *Application permissions* → `<App>.Invoke` → **Grant admin consent**.
@@ -290,7 +290,7 @@ Everything that changes between tenants is in one file per environment, plus one
    | `rolePrefix` | The first part of the app's Entra roles: `Titan` for `Titan.Viewer`, `Titan.Admin` and `Titan.Invoke` |
    | `url`, `bffUrl` | Where the app and its BFF run |
    | `appId` | Client ID of the app's `-API` registration |
-   | `appIdUri` | That registration's Application ID URI, such as `api://BlueFlames-Titan-API` |
+   | `appIdUri` | That registration's Application ID URI, such as `api://titan-api` |
    | `bffId` | Client ID of the app's `-BFF` registration |
    | `bffIdUri` | That registration's Application ID URI |
 
@@ -310,8 +310,8 @@ which suits servers.
 Leave `titan`, `phoenix` and `falcon`, the keys under `apps`, as they are. They tie each entry to its folder and secret
 and are never shown as names.
 
-`appIdUri` and `bffIdUri` must match Entra exactly. If a registration uses Entra's own `api://<client-id>` form, as the
-`blueflames` ones do, leave the line out. Tokens carry the client ID as `aud` either way, so nothing else changes.
+`appIdUri` and `bffIdUri` must match Entra exactly. If a registration uses Entra's own `api://<client-id>` form, leave
+the line out. Tokens carry the client ID as `aud` either way, so nothing else changes.
 
 To add a 4th app, add an entry under `apps`, its `-API` and `-BFF` registrations, a secret (in `kong/docker-compose.yml`
 too), and copies of a `-UI` and an `API-` folder with the key changed in `server.js` and `authConfig.js`.
@@ -389,7 +389,7 @@ left hard-coded somewhere fails them.
 ### Pre-demo checklist
 
 - [ ] Only one redirect URI is registered anywhere: the environment's `hub.url`
-- [ ] Admin consent granted for all three APIs on BlueFlames-AuthWeb
+- [ ] Admin consent granted for all three APIs on blueflames
 - [ ] `node config/use.js` shows the environment you want
 - [ ] All seven servers and Kong start without errors
 - [ ] A spoke with no session redirects to the Hub's Sign-in
