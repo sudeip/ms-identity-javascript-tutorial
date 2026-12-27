@@ -20,6 +20,11 @@ their tokens from it and hold **no Entra ID configuration of their own**.
 
 ---
 
+> **All settings are in one file per environment**, [config/blueflames.json](config/blueflames.json) for this one: tenant,
+> app IDs, app names, icons, colours and URLs. See [Configure](#configure). The names below are the ones it uses.
+
+---
+
 ## Architecture
 
 | App | Port | Role | Entra ID config |
@@ -28,7 +33,7 @@ their tokens from it and hold **no Entra ID configuration of their own**.
 | Titan-UI | 3000 | Spoke (`appId = 1`) | None: just `AUTHWEB_HUB_URL` |
 | Phoenix-UI | 4000 | Spoke (`appId = 2`) | None |
 | Falcon-UI | 4500 | Spoke (`appId = 3`) | None |
-| Kong gateway | 8000 | Checks the user's token and swaps it for the app's own | Each app's client ID (`kong/kong.yaml`) and secret (`kong/.env`) |
+| Kong gateway | 8000 | Checks the user's token and swaps it for the app's own | Each app's client ID, and its secret |
 | API-Titan | 6060 | Titan's BFF. Accepts only the gateway's token. | Tenant, its own (BFF) client ID, its app's client ID |
 | API-Phoenix | 5050 | Phoenix's BFF, same code | Same, for Phoenix |
 | API-Falcon | 7070 | Falcon's BFF, same code | Same, for Falcon |
@@ -57,7 +62,7 @@ their tokens from it and hold **no Entra ID configuration of their own**.
 
 The design is explained in `blueflames_gateway_plan.md`.
 
-Microsoft Graph (`User.Read`) goes through the Hub the same way, with `&resource=graphMe` added. The Hub replies only to the origin registered for that app (`allowedReturnOrigins` in its `authConfig.js`), and echoes `state` so the spoke can reject replies it did not ask for.
+Microsoft Graph (`User.Read`) goes through the Hub the same way, with `&resource=graphMe` added. The Hub replies only to the origin registered for that app (its `url` in `config/`), and echoes `state` so the spoke can reject replies it did not ask for.
 
 ---
 
@@ -127,7 +132,7 @@ tab. Falcon then reads the fragment and writes the token into its own localStora
 
 | Storage | Key | Contents |
 |---|---|---|
-| Shared cookie (all apps) | `bf_sid` | A random id for the current session. Missing means signed out. Grants no access by itself. |
+| Shared cookie (all apps) | `bf_sid_<environment>` | A random id for the current session. Missing means signed out. Grants no access by itself. |
 | Shared cookie (all apps) | `bf_last_active` | When the user last did something in any app |
 | Hub localStorage (`:3900`) | MSAL cache keys | The real sign-in: accounts, ID/access/refresh tokens |
 | Hub localStorage (`:3900`) | `authweb.session` | Which session and user the MSAL cache belongs to |
@@ -151,16 +156,16 @@ tab. Falcon then reads the fragment and writes the token into its own localStora
 
 localStorage is shared by every tab of one app, so a new tab is signed in straight away. It also
 outlives the browser, which would be unsafe on a shared tablet. So stored tokens count only while
-they match the `bf_sid` cookie, which normally disappears when the browser closes. The rules are in
+they match the `bf_sid_<environment>` cookie, which normally disappears when the browser closes. The rules are in
 `session.js`, which is identical in the Hub and every spoke.
 
 Every app checks the cookie on load, on focus, before each API call, and every 2 seconds in an open
 tab. Browsers slow that last check down in background tabs, to about once a minute at worst.
-In production, set `SESSION_COOKIE_DOMAIN` in `session.js` to the parent domain all apps share.
+In production, set `sessionCookieDomain` in the environment file to the parent domain all apps share.
 
 ### Sign-out
 
-**Sign-out (End Shift)** in any app deletes the `bf_sid` cookie first, so every app is signed out
+**Sign-out (End Shift)** in any app deletes the `bf_sid_<environment>` cookie first, so every app is signed out
 even if the Hub can't be reached. It then goes to `AuthWeb Hub/?signout=1`, which clears the MSAL
 cache and ends the Entra session. Other open tabs notice, delete their tokens and show a
 signed-out screen. 15 minutes without activity in any app does the same, after a one-minute warning.
@@ -217,7 +222,7 @@ Do this for `BlueFlames-Titan-API`, `BlueFlames-Phoenix-API` and `BlueFlames-Fal
 4. **Add a scope** `access_as_user`, consent *Admins and users*, state *Enabled*.
 5. **Manifest** → set `requestedAccessTokenVersion` to `2`.
 6. **App roles** → add `<App>.Viewer` and `<App>.Admin` for *Users/Groups*, such as `Titan.Viewer`. Assign users to them under **Enterprise applications** → the app → **Users and groups**.
-7. **Certificates & secrets** → add a client secret. Its value goes in `kong/.env` and nowhere else.
+7. **Certificates & secrets** → add a client secret. Its value goes in `kong/.env.<environment>` and nowhere else.
 
 ### 3. Grant AuthWeb access to all three APIs
 
@@ -239,19 +244,48 @@ AuthWeb's final permissions list: `User.Read`, `Titan-API/access_as_user`, `Phoe
 
 ## Configure
 
-| File | What to set |
-|---|---|
-| `AuthWeb-Hub/public/authConfig.js` | `clientId` (AuthWeb), `authority` (`https://login.microsoftonline.com/<tenant-id>`) and the `api://<client-id>/access_as_user` scope for `titanApp`, `phoenixApp` and `falconApp` |
-| `API-*/authConfig.js` | `tenantId`, `audience` = the app's BFF client ID, `callerId` = the app's API client ID |
-| `kong/kong.yaml` | The tenant ID, AuthWeb's client ID, and each app's API and BFF client IDs |
-| `kong/.env` | A client secret from each `-API` registration. Copy `kong/.env.example`. Never commit it. |
-| `<Spoke>-UI/public/authConfig.js` | Nothing to change, unless the Hub moves: `AUTHWEB_HUB_URL = 'http://localhost:3900'` |
-| `*/public/apps.js` | Nothing to change: the same app list (id, name, port, `apiEndpoint`, `resourceKey`) in all four UI apps |
+Everything that changes between tenants is in one file per environment, plus one file for its secrets:
 
-`resourceKey` links the two kinds of file. A spoke's `apps.js` entry says "I am `falconApp`", and the Hub's
-`authConfig.js` says which scope `falconApp` needs. To add a 4th app, add one `apps.js` entry, one
-`protectedResources` entry, one service in `kong/kong.yaml` (change every ID), a secret in `kong/.env`, and the
-`-API` and `-BFF` registrations.
+| File | What it holds | In git? |
+|---|---|---|
+| `config/<environment>.json` | Tenant, app IDs, names, icons, colours, URLs | Only `blueflames`. Others are ignored unless you list them in `config/.gitignore`. |
+| `kong/.env.<environment>` | The three client secrets | Never |
+
+### Add an environment
+
+1. Copy the two templates, using your own name instead of `contoso`:
+   ```bash
+   cp config/example.json config/contoso.json
+   cp kong/.env.example kong/.env.contoso
+   ```
+2. Fill them in:
+
+   | Field | Value |
+   |---|---|
+   | `brand` | The name for the whole suite, shown as "BlueFlames" here |
+   | `tenantId` | Directory (tenant) ID |
+   | `sessionCookieDomain` | Parent domain of all the apps, such as `company.com`. Empty on localhost. |
+   | `gatewayUrl` | Where browsers reach Kong |
+   | `hub.name`, `hub.url`, `hub.clientId` | The sign-in app: AuthWeb |
+   | `name`, `icon`, `colorStart`, `colorEnd` | How the app looks. The name also sets its gateway path: "Game Plan" is `/game-plan`. |
+   | `rolePrefix` | The first part of the app's Entra roles: `Titan` for `Titan.Viewer`, `Titan.Admin` and `Titan.Invoke` |
+   | `url`, `bffUrl` | Where the app and its BFF run |
+   | `appId` | Client ID of the app's `-API` registration |
+   | `bffId` | Client ID of the app's `-BFF` registration |
+
+3. Switch to it, then restart everything:
+   ```bash
+   node config/use.js contoso
+   ```
+
+`node config/use.js` on its own lists the environments and marks the one in use. The `APP_ENV` variable overrides it,
+which suits servers.
+
+Leave `titan`, `phoenix` and `falcon`, the keys under `apps`, as they are. They tie each entry to its folder and secret
+and are never shown as names. Each registration must use the default `api://<client-id>` Application ID URI.
+
+To add a 4th app, add an entry under `apps`, its `-API` and `-BFF` registrations, a secret (in `kong/docker-compose.yml`
+too), and copies of a `-UI` and an `API-` folder with the key changed in `server.js` and `authConfig.js`.
 
 ---
 
@@ -262,7 +296,7 @@ AuthWeb's final permissions list: `User.Read`, `Titan-API/access_as_user`, `Phoe
 The repository's `.vscode/launch.json` defines a **BlueFlames — Full Stack** compound. Open the
 **repository root** in VS Code, press **F5** and pick **BlueFlames — Full Stack**. All seven
 processes and the Kong gateway start, and **Stop** shuts them all down (`stopAll`). Kong needs Docker
-running and `kong/.env` filled in. `.vscode/` is git-ignored, so share those files separately.
+running and `kong/.env.<environment>` filled in. `.vscode/` is git-ignored, so share those files separately.
 
 ### Option B: terminal
 
@@ -276,10 +310,10 @@ cd Falcon-UI   && npm start     # :4500
 cd API-Titan   && npm start     # :6060
 cd API-Phoenix && npm start     # :5050
 cd API-Falcon  && npm start     # :7070
-cd kong        && docker compose up     # :8000, the apps reach their APIs only through this
+node kong/compose.js up         # :8000, the apps reach their APIs only through this
 ```
 
-Each server reads `PORT` from the environment if you need to override the default.
+Ports come from the URLs in the environment file. Set `PORT` to override one, for example behind a proxy.
 
 ---
 
@@ -291,11 +325,16 @@ Each server reads `PORT` from the environment if you need to override the defaul
 for app in AuthWeb-Hub Titan-UI Phoenix-UI Falcon-UI API-Titan API-Phoenix API-Falcon; do
   (cd "$app" && npm test)
 done
+node --test config/config.test.js
 node --test kong/gateway.test.js     # needs Docker, but no tenant or secrets
 ```
 
+The tests use the made-up names and IDs in `config/test.json`, whichever environment is in use, so a value
+left hard-coded somewhere fails them.
+
 | Suite | What it checks |
 |---|---|
+| `config/config.test.js` | Mistakes in an environment file are caught, with a clear message |
 | `*/session.test.js`, `*/security.test.js` | Sign-in, sign-out and idle rules; safe handling of redirects and tokens |
 | `*-UI/sample.test.js` | The spokes load no MSAL and hold no Entra configuration |
 | `AuthWeb-Hub/shared-files.test.js` | Files that must stay identical across apps still are |
@@ -322,7 +361,7 @@ node --test kong/gateway.test.js     # needs Docker, but no tenant or secrets
 
 - [ ] Only one redirect URI is registered anywhere: `http://localhost:3900`
 - [ ] Admin consent granted for all three APIs on BlueFlames-AuthWeb
-- [ ] IDs are filled in for `AuthWeb-Hub/public/authConfig.js` and each `API-*/authConfig.js`
+- [ ] `node config/use.js` shows the environment you want
 - [ ] All seven servers and Kong start without errors
 - [ ] A spoke with no session redirects to the Hub's Sign-in
 - [ ] A second spoke after sign-in is silent
@@ -335,12 +374,13 @@ node --test kong/gateway.test.js     # needs Docker, but no tenant or secrets
 | Problem | Likely cause | Fix |
 |---|---|---|
 | `AADSTS700054: response_type 'token' is not enabled` | AuthWeb isn't registered as an SPA | Redirect URI platform must be **Single-page application** |
+| A server stops with `config/<name>.json needs fixing` | A value is missing, mistyped or used twice | The message lists each field to fix |
 | Consent screen doesn't list Titan/Phoenix/Falcon | `extraScopesToConsent` is missing, or the permissions weren't granted | Check `loginRequest` in `AuthWeb-Hub/public/authConfig.js` and admin consent |
 | Stuck on the Hub's `/redirect` page | `redirectUri` is `/redirect` instead of `/` | `redirect.html` is blank on purpose. `redirectUri` must be `/`. |
-| Hub always needs interaction | Cookies are blocked, `SESSION_COOKIE_DOMAIN` is wrong, or `AUTHWEB_HUB_URL` points at the wrong host/port | Check that `bf_sid` is visible in DevTools on both the Hub and the spoke |
+| Hub always needs interaction | Cookies are blocked, `sessionCookieDomain` is wrong, or `hub.url` points at the wrong host/port | Check that `bf_sid_<environment>` is visible in DevTools on both the Hub and the spoke |
 | API returns 401 | The token is expired, or not a v2 token | Sign out and in. Check that the `-API` registration has `requestedAccessTokenVersion` set to `2`. |
 | API returns 403 | The user has no role in that app, or their token predates it | Assign `<App>.Viewer` or `<App>.Admin`, then sign out and in |
-| API returns 5xx through Kong | Kong could not get the app's token, or the BFF is not running | Check the secret in `kong/.env`, the `<App>.Invoke` permission and its admin consent, and Kong's log |
+| API returns 5xx through Kong | Kong could not get the app's token, or the BFF is not running | Check the secret in `kong/.env.<environment>`, the `<App>.Invoke` permission and its admin consent, and Kong's log |
 | Spoke never lands back with a token | `return` URL rejected, or a broker error | Check the spoke console for `[AuthWeb] Broker returned an error` and the Hub console for `[AuthWeb]` logs |
 
 ---
@@ -349,11 +389,12 @@ node --test kong/gateway.test.js     # needs Docker, but no tenant or secrets
 
 ```
 3-Authorization-II/1-call-api/
+├── config/                       ← one settings file per environment, and use.js to switch
 ├── AuthWeb-Hub/                  ← the ONE app with Entra config (:3900)
 │   ├── server.js
 │   └── public/
-│       ├── authConfig.js         ← client ID, tenant, every app's scope
-│       ├── apps.js               ← app list (copied into every spoke)
+│       ├── authConfig.js         ← MSAL setup; its IDs come from config/
+│       ├── apps.js               ← app list, built from config/ (copied into every spoke)
 │       ├── authRedirect.js       ← the single MSAL instance; bootstrap order
 │       ├── broker.js             ← handles spoke requests, sends the token back in the fragment
 │       └── claimUtils.js, networkLog.js, index.html, redirect.html, styles.css
@@ -361,7 +402,6 @@ node --test kong/gateway.test.js     # needs Docker, but no tenant or secrets
 │   ├── server.js
 │   ├── sample.test.js
 │   └── public/
-│       ├── authConfig.js         ← one line: AUTHWEB_HUB_URL
 │       ├── apps.js
 │       ├── spoke.js              ← redirect to Hub, read fragment, per-tab token cache, sign-out
 │       ├── switcher.js           ← page-load bootstrap, picks up after the round trip

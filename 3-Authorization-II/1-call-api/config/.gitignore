@@ -1,0 +1,8 @@
+# Your choice of environment
+.active
+
+# Environment files stay out of git unless listed here, in case the repo is public
+*.json
+!example.json
+!test.json
+!blueflames.json

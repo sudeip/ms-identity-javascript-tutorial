@@ -5,7 +5,7 @@
  * spokes cannot see each other's sign-outs through them. Cookies on the parent
  * domain are visible to every subdomain, so two of them carry the signal:
  *
- *   bf_sid          a random id for the current session. Missing = signed out.
+ *   bf_sid_<env>    a random id for the current session. Missing = signed out.
  *   bf_last_active  when the user last did something, in any app.
  *
  * Neither is a credential: they grant no access, and no API may accept them as
@@ -14,11 +14,12 @@
  * This file is IDENTICAL in AuthWeb and every spoke. Change them together.
  */
 
-// Parent domain shared by AuthWeb and every spoke, e.g. 'company.com'. Leave
-// empty on localhost, where cookies already ignore the port.
-const SESSION_COOKIE_DOMAIN = '';
+// Parent domain shared by AuthWeb and every spoke, e.g. 'company.com'. Empty on
+// localhost, where cookies already ignore the port. Set in config/.
+const SESSION_COOKIE_DOMAIN = APP_CONFIG.sessionCookieDomain;
 
-const SESSION_ID_COOKIE = 'bf_sid';
+// Named per environment, so switching tenant on the same machine starts signed out.
+const SESSION_ID_COOKIE = `bf_sid_${APP_CONFIG.environment}`;
 const SESSION_ACTIVITY_COOKIE = 'bf_last_active';
 
 const SESSION_IDLE_LIMIT_MS = 15 * 60 * 1000;

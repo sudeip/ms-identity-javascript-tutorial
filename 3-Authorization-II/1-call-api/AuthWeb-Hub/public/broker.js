@@ -156,7 +156,7 @@ async function resolveBrokerRequest(request) {
     const { resourceKey } = request;
     const resource = protectedResources[resourceKey];
     if (!resource) {
-        sendErrorBack(request, `AuthWeb doesn't know resource "${resourceKey}"`);
+        sendErrorBack(request, `${APP_CONFIG.hub.name} doesn't know resource "${resourceKey}"`);
         return;
     }
 
@@ -220,10 +220,10 @@ function renderHubLanding({ brokeringFor } = {}) {
 
     if (brokeringFor) {
         const app = Object.values(BLUEFLAMES_APPS).find((a) => a.resourceKey === brokeringFor);
-        brokerNoteEl.textContent = `A BlueFlames app (${app ? app.name : brokeringFor}) is waiting for a token — sign in to continue.`;
+        brokerNoteEl.textContent = `${app ? app.name : 'An app'} is waiting for a token — sign in to continue.`;
         brokerNoteEl.classList.remove('d-none');
     } else if (brokerRequestRejected) {
-        brokerNoteEl.textContent = 'This sign-in link was rejected because it did not come from a registered BlueFlames app. Open the app directly instead.';
+        brokerNoteEl.textContent = `This sign-in link was rejected because it did not come from a registered ${APP_CONFIG.brand} app. Open the app directly instead.`;
         brokerNoteEl.classList.remove('d-none');
     } else {
         brokerNoteEl.classList.add('d-none');
@@ -234,7 +234,7 @@ function renderHubLanding({ brokeringFor } = {}) {
         signOutBtn.classList.remove('d-none');
         titleEl.classList.add('d-none');
         welcomeEl.classList.remove('d-none');
-        welcomeEl.textContent = `Welcome ${activeAccount.username}! AuthWeb is holding your session — every BlueFlames app borrows a token from here.`;
+        welcomeEl.textContent = `Welcome ${activeAccount.username}! ${APP_CONFIG.hub.name} is holding your session — every ${APP_CONFIG.brand} app borrows a token from here.`;
         idTokenPanel.classList.remove('d-none');
         renderIdToken(activeAccount);
     } else {

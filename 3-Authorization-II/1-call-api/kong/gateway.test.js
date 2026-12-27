@@ -1,8 +1,8 @@
 /**
- * End-to-end gateway test: real Kong with the real kong.yaml, and the real
+ * End-to-end gateway test: real Kong with the generated config, and the real
  * BFFs, against a stand-in for Entra ID. Needs Docker, not a tenant.
  *
- *   node --test kong/
+ *   node --test kong/gateway.test.js
  */
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -16,15 +16,18 @@ const { startFakeEntra } = require('./fake-entra');
 const CONTAINER = 'blueflames-gateway-test';
 const ENTRA_PORT = 9400;
 const KONG = 'http://127.0.0.1:8100';
-const TENANT = 'e5d00c4d-eacb-4b8c-bd6e-4e57a780ce5d';
-const AUTHWEB = '7df9ecfb-32cd-4a38-ada0-d796349cac68';
 
-// Written out here rather than read from the config, so a wrong id there fails.
-const APPS = [
-    { name: 'Titan', client: '69271258-d8bd-42d0-bed7-7079829e91a2', bff: 'fd945bd4-347c-47ad-922e-a25f23c8e43e', ui: 'http://localhost:3000', port: 6060 },
-    { name: 'Phoenix', client: '58d35cac-7505-4ab4-82e0-babaa572cb21', bff: 'c4b77e2d-0a74-417a-98ca-11b0e66a6153', ui: 'http://localhost:4000', port: 5050 },
-    { name: 'Falcon', client: '07b9051c-9b0c-4370-b53b-89c430ad1c9e', bff: 'dbc59f6b-7026-4dcb-bc17-e90c12141137', ui: 'http://localhost:4500', port: 7070 },
-];
+// Made-up settings (config/test.json), so this never depends on a real tenant.
+process.env.APP_ENV = 'test';
+const settings = require('../config').loadConfig();
+const { buildKongConfig } = require('./kong-config');
+const TENANT = settings.tenantId;
+const AUTHWEB = settings.hub.clientId;
+const FOLDERS = { titan: 'API-Titan', phoenix: 'API-Phoenix', falcon: 'API-Falcon' };
+const APPS = Object.values(settings.apps).map((app) => ({
+    name: app.name, client: app.appId, bff: app.bffId, ui: app.url, port: app.bffPort,
+    path: app.slug, role: app.rolePrefix, secretName: app.secretName, folder: FOLDERS[app.key],
+}));
 const testPort = (app) => app.port + 100; // so a running dev stack is not in the way
 
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -44,32 +47,31 @@ before(async () => {
     entra = await startFakeEntra({
         port: ENTRA_PORT,
         authority,
-        clients: Object.fromEntries(APPS.map((app) => [app.client, { secret: `${app.name}-secret`, bff: app.bff, role: `${app.name}.Invoke` }])),
+        clients: Object.fromEntries(APPS.map((app) => [app.client, { secret: `${app.name}-secret`, bff: app.bff, role: `${app.role}.Invoke` }])),
     });
 
     APPS.forEach((app) => {
-        Object.assign(require(`../API-${app.name}/authConfig`), {
+        Object.assign(require(`../${app.folder}/authConfig`), {
             issuer: `${authority}/v2.0`,
             jwksUri: `http://localhost:${ENTRA_PORT}/keys`,
             port: testPort(app),
         });
-        require(`../API-${app.name}/app`);
+        require(`../${app.folder}/app`);
     });
 
     // The real config, pointed at the stand-ins.
     dir = fs.mkdtempSync(path.join(os.homedir(), '.blueflames-gateway-test-')); // Docker Desktop can mount the home folder
-    let config = fs
-        .readFileSync(path.join(__dirname, 'kong.yaml'), 'utf8')
+    let config = JSON.stringify(buildKongConfig(settings))
         .replaceAll('https://login.microsoftonline.com', `http://host.docker.internal:${ENTRA_PORT}`);
     APPS.forEach((app) => (config = config.replace(`host.docker.internal:${app.port}`, `host.docker.internal:${testPort(app)}`)));
-    fs.writeFileSync(path.join(dir, 'kong.yaml'), config);
+    fs.writeFileSync(path.join(dir, 'kong.json'), config);
 
     const compose = fs.readFileSync(path.join(__dirname, 'docker-compose.yml'), 'utf8');
     const image = compose.match(/image: (\S+)/)[1];
     removeContainer();
     docker('run', '-d', '--name', CONTAINER, '-p', '127.0.0.1:8100:8000', '--add-host', 'host.docker.internal:host-gateway',
-        '-e', 'KONG_DATABASE=off', '-e', 'KONG_DECLARATIVE_CONFIG=/kong/kong.yaml', '-e', 'KONG_ADMIN_LISTEN=off',
-        '-e', 'KONG_ROUTE_MATCH_CALCULATION=strict', ...APPS.flatMap((app) => ['-e', `${app.name.toUpperCase()}_APP_SECRET=${app.name}-secret`]),
+        '-e', 'KONG_DATABASE=off', '-e', 'KONG_DECLARATIVE_CONFIG=/kong/kong.json', '-e', 'KONG_ADMIN_LISTEN=off',
+        '-e', 'KONG_ROUTE_MATCH_CALCULATION=strict', ...APPS.flatMap((app) => ['-e', `${app.secretName}=${app.name}-secret`]),
         '-v', `${dir}:/kong:ro`, image);
 
     for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -95,8 +97,8 @@ const call = (path_, claims, { headers = {}, key } = {}) =>
 const encodeRoles = (roles) => Buffer.from(JSON.stringify(roles)).toString('base64');
 
 APPS.forEach((app) => {
-    const base = `/${app.name.toLowerCase()}`;
-    const [viewerRole, adminRole] = [`${app.name}.Viewer`, `${app.name}.Admin`];
+    const base = `/${app.path}`;
+    const [viewerRole, adminRole] = [`${app.role}.Viewer`, `${app.role}.Admin`];
     const viewer = { aud: app.client, azp: AUTHWEB, scp: 'access_as_user', oid: 'user-1', sub: 'sub-1', roles: [viewerRole] };
     const others = APPS.filter((other) => other !== app);
 
@@ -126,8 +128,8 @@ APPS.forEach((app) => {
         ["an app's own token", { ...viewer, scp: undefined }, 403],
         ['a token requested by another client', { ...viewer, azp: 'another-client' }, 403],
         ...others.flatMap((other) => [
-            [`a ${other.name} admin's token`, { ...viewer, aud: other.client, roles: [`${other.name}.Admin`] }, 403],
-            [`a token for this app with only ${other.name} roles`, { ...viewer, roles: [`${other.name}.Admin`] }, 403],
+            [`a ${other.name} admin's token`, { ...viewer, aud: other.client, roles: [`${other.role}.Admin`] }, 403],
+            [`a token for this app with only ${other.name} roles`, { ...viewer, roles: [`${other.role}.Admin`] }, 403],
             [`a token for ${other.name} with this app's roles`, { ...viewer, aud: other.client }, 403],
         ]),
     ];
@@ -153,11 +155,11 @@ APPS.forEach((app) => {
             fetch(`http://localhost:${testPort(app)}/api/me`, {
                 headers: { Authorization: `Bearer ${entra.mint(claims)}`, 'X-User-Id': 'user-1', 'X-User-Roles': encodeRoles([adminRole]) },
             }).then((res) => res.status);
-        assert.equal(await direct({ aud: app.bff, azp: app.client, roles: [`${app.name}.Invoke`] }), 200); // the check itself works
+        assert.equal(await direct({ aud: app.bff, azp: app.client, roles: [`${app.role}.Invoke`] }), 200); // the check itself works
         assert.equal(await direct(viewer), 401);
         for (const other of others) {
-            assert.equal(await direct({ aud: other.bff, azp: other.client, roles: [`${other.name}.Invoke`] }), 401);
-            assert.equal(await direct({ aud: app.bff, azp: other.client, roles: [`${app.name}.Invoke`] }), 403);
+            assert.equal(await direct({ aud: other.bff, azp: other.client, roles: [`${other.role}.Invoke`] }), 401);
+            assert.equal(await direct({ aud: app.bff, azp: other.client, roles: [`${app.role}.Invoke`] }), 403);
         }
     });
 

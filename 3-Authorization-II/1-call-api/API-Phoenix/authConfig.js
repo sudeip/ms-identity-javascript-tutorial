@@ -1,17 +1,19 @@
 /**
- * Who may call this BFF: only the gateway, holding a token issued to the Phoenix
- * app for this API. Users' own tokens are for a different audience, so they are
+ * Who may call this BFF: only the gateway, holding a token issued to this app
+ * for this API. Users' own tokens are for a different audience, so they are
  * refused here even if someone reaches this port directly.
  */
-const tenantId = 'e5d00c4d-eacb-4b8c-bd6e-4e57a780ce5d';
-const authority = `https://login.microsoftonline.com/${tenantId}`;
+const { loadConfig } = require('../config');
+
+const config = loadConfig();
+const app = config.apps.phoenix; // the one line that differs between BFFs
 
 module.exports = {
-    appName: 'Phoenix',
-    port: 5050, // not 5000: macOS AirPlay Receiver uses it
-    issuer: `${authority}/v2.0`,
-    jwksUri: `${authority}/discovery/v2.0/keys`,
-    audience: 'c4b77e2d-0a74-417a-98ca-11b0e66a6153', // BlueFlames-Phoenix-BFF
-    callerId: '58d35cac-7505-4ab4-82e0-babaa572cb21', // the Phoenix app, whose credentials only Kong holds
-    callerRole: 'Phoenix.Invoke',
+    appName: app.name,
+    port: app.bffPort,
+    issuer: `${config.authority}/v2.0`,
+    jwksUri: `${config.authority}/discovery/v2.0/keys`,
+    audience: app.bffId,
+    callerId: app.appId, // the app itself, whose credentials only Kong holds
+    callerRole: `${app.rolePrefix}.Invoke`,
 };

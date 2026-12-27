@@ -17,5 +17,10 @@
         "jest": "^29.5.0",
         "jest-environment-jsdom": "^29.5.0",
         "supertest": "^6.3.3"
+    },
+    "jest": {
+        "setupFiles": [
+            "<rootDir>/../config/test-env.js"
+        ]
     }
 }

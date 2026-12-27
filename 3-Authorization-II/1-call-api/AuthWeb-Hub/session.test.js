@@ -10,9 +10,12 @@ const path = require('path');
 const vm = require('vm');
 const { JSDOM, CookieJar, VirtualConsole } = require('jsdom');
 
+const { loadConfig, browserScript } = require('../config');
+
+const config = loadConfig();
 const MINUTE = 60 * 1000;
-const read = (file) => fs.readFileSync(path.join(__dirname, 'public', file), 'utf8');
-const SCRIPTS = ['apps.js', 'authConfig.js', 'networkLog.js', 'claimUtils.js', 'session.js', 'broker.js', 'authRedirect.js'];
+const read = (file) => (path.basename(file) === 'config.js' ? browserScript(config, null) : fs.readFileSync(path.join(__dirname, 'public', file), 'utf8'));
+const SCRIPTS = ['config.js', 'apps.js', 'authConfig.js', 'networkLog.js', 'claimUtils.js', 'session.js', 'broker.js', 'authRedirect.js'];
 
 const SAM = { homeAccountId: 'sam-id', username: 'sam@example.com', idTokenClaims: {} };
 const KIM = { homeAccountId: 'kim-id', username: 'kim@example.com', idTokenClaims: {} };
@@ -27,7 +30,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 async function openHub({ query = '', accounts = [], redirectAccount, sid, owner = SAM, idleMinutes = 0, cookies = true } = {}) {
     const cookieJar = new CookieJar();
     if (sid) {
-        cookieJar.setCookieSync(`bf_sid=${sid}`, 'http://localhost:3900/');
+        cookieJar.setCookieSync(`bf_sid_test=${sid}`, 'http://localhost:3900/');
         cookieJar.setCookieSync(`bf_last_active=${Date.now() - idleMinutes * MINUTE}`, 'http://localhost:3900/');
     }
     const dom = new JSDOM(read('index.html'), {
@@ -85,10 +88,18 @@ async function openHub({ query = '', accounts = [], redirectAccount, sid, owner 
     };
 }
 
+it('shows the names from the settings, and no others', async () => {
+    const hub = await openHub({ query: TITAN_QUERY });
+    hub.run(read('landing.js'));
+    const shown = hub.window.document.title + hub.window.document.body.textContent;
+    [config.brand, config.hub.name, ...Object.values(config.apps).map((app) => app.name)].forEach((name) => expect(shown).toContain(name));
+    expect(shown).not.toMatch(/titan|phoenix|falcon|blueflames|undefined/i);
+});
+
 describe('starting a session', () => {
     it('creates the session cookie when sign-in completes, and answers the waiting app', async () => {
         const hub = await openHub({ query: TITAN_QUERY, redirectAccount: SAM });
-        expect(hub.cookie()).toMatch(/bf_sid=[0-9a-f-]{36}/);
+        expect(hub.cookie()).toMatch(/bf_sid_test=[0-9a-f-]{36}/);
         expect(hub.replies).toHaveLength(1);
         expect(hub.cookie()).toContain(hub.replies[0].sid);
         expect(hub.replies[0].graph.accessToken).toBe('token:User.Read');
@@ -96,7 +107,7 @@ describe('starting a session', () => {
 
     it('keeps the session when the same user completes a step-up', async () => {
         const hub = await openHub({ sid: 'sid-1', accounts: [], redirectAccount: SAM });
-        expect(hub.cookie()).toContain('bf_sid=sid-1');
+        expect(hub.cookie()).toContain('bf_sid_test=sid-1');
     });
 
     it('replaces the session and drops the old account when a different user signs in', async () => {
@@ -135,7 +146,7 @@ describe('opening another tab', () => {
 
     it('does not trust a cookie that belongs to another session', async () => {
         const hub = await openHub({ sid: 'sid-1', accounts: [SAM] });
-        hub.window.document.cookie = 'bf_sid=sid-2; Path=/';
+        hub.window.document.cookie = 'bf_sid_test=sid-2; Path=/';
         expect(hub.signedInAs()).toBeNull();
     });
 });

@@ -238,7 +238,7 @@ document.getElementById('clear-network-log').addEventListener('click', () => cle
 })();
 
 function signInUIWithCachedEntry(entry, resumeTab) {
-    welcomeUser(entry.username || 'BlueFlames user');
+    welcomeUser(entry.username || 'back');
     const decodedIdToken = entry.idToken ? decodeJwtParts(entry.idToken) : null;
     updateTable(decodedIdToken ? decodedIdToken.payload : {}, entry.idToken);
     showProfile(entry);
@@ -256,7 +256,7 @@ async function showRoles() {
         const rolesEl = document.getElementById('user-roles');
         rolesEl.textContent = `Your roles: ${roles.join(', ')}`;
         rolesEl.classList.remove('d-none');
-        document.getElementById('admin-panel').classList.toggle('d-none', !roles.includes(`${THIS_APP.name}.Admin`));
+        document.getElementById('admin-panel').classList.toggle('d-none', !roles.includes(`${THIS_APP.rolePrefix}.Admin`));
     } catch (error) {
         console.warn('Could not load roles:', error.message);
     }

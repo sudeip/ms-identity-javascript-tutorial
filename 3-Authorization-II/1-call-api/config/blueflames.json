@@ -1,0 +1,46 @@
+{
+    "brand": "BlueFlames",
+    "tenantId": "e5d00c4d-eacb-4b8c-bd6e-4e57a780ce5d",
+    "sessionCookieDomain": "",
+    "gatewayUrl": "http://localhost:8000",
+    "hub": {
+        "name": "AuthWeb Hub",
+        "url": "http://localhost:3900",
+        "clientId": "7df9ecfb-32cd-4a38-ada0-d796349cac68"
+    },
+    "apps": {
+        "titan": {
+            "name": "Titan",
+            "icon": "🛡️",
+            "colorStart": "#1864ab",
+            "colorEnd": "#0c8599",
+            "rolePrefix": "Titan",
+            "url": "http://localhost:3000",
+            "bffUrl": "http://localhost:6060",
+            "appId": "69271258-d8bd-42d0-bed7-7079829e91a2",
+            "bffId": "fd945bd4-347c-47ad-922e-a25f23c8e43e"
+        },
+        "phoenix": {
+            "name": "Phoenix",
+            "icon": "🔥",
+            "colorStart": "#d9480f",
+            "colorEnd": "#f76707",
+            "rolePrefix": "Phoenix",
+            "url": "http://localhost:4000",
+            "bffUrl": "http://localhost:5050",
+            "appId": "58d35cac-7505-4ab4-82e0-babaa572cb21",
+            "bffId": "c4b77e2d-0a74-417a-98ca-11b0e66a6153"
+        },
+        "falcon": {
+            "name": "Falcon",
+            "icon": "🦅",
+            "colorStart": "#5f3dc4",
+            "colorEnd": "#7048e8",
+            "rolePrefix": "Falcon",
+            "url": "http://localhost:4500",
+            "bffUrl": "http://localhost:7070",
+            "appId": "07b9051c-9b0c-4370-b53b-89c430ad1c9e",
+            "bffId": "dbc59f6b-7026-4dcb-bc17-e90c12141137"
+        }
+    }
+}

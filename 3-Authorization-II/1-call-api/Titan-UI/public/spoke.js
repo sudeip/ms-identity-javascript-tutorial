@@ -2,7 +2,7 @@
  * spoke.js — a BlueFlames spoke app's entire auth client (identical across
  * Titan-UI, Phoenix-UI, Falcon-UI, ...). No MSAL SDK, no client ID, no
  * scopes — a spoke only knows its own small numeric id (apps.js) and
- * AuthWeb Hub's URL (authConfig.js).
+ * AuthWeb Hub's URL.
  *
  * Every time this app needs a token — first load, or a cached one expired —
  * it sends the WHOLE BROWSER to AuthWeb: /?app=<id>&return=<here>&state=<random>. AuthWeb

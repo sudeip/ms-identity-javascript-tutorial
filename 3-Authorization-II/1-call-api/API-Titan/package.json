@@ -1,36 +1,41 @@
 {
-  "name": "blueflames-titan-api",
-  "version": "1.0.0",
-  "description": "BlueFlames Titan API — Node.js & Express web API accepting authorized calls with Microsoft Entra ID",
-  "author": "derisen",
-  "scripts": {
-    "start": "node app.js",
-    "dev": "nodemon app.js",
-    "test": "jest --forceExit"
-  },
-  "dependencies": {
-    "express": "5.2.1",
-    "jose": "^5.10.0",
-    "morgan": "1.12.0"
-  },
-  "main": "app.js",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/Azure-Samples/ms-identity-javascript-react-tutorial.git"
-  },
-  "keywords": [
-    "azure-ad",
-    "ms-identity",
-    "node",
-    "api"
-  ],
-  "bugs": {
-    "url": "https://github.com/Azure-Samples/ms-identity-javascript-react-tutorial/issues"
-  },
-  "homepage": "https://github.com/Azure-Samples/ms-identity-javascript-react-tutorial#readme",
-  "devDependencies": {
-    "jest": "^28.1.1",
-    "nodemon": "^2.0.16",
-    "supertest": "^6.2.3"
-  }
+    "name": "blueflames-titan-api",
+    "version": "1.0.0",
+    "description": "BlueFlames Titan API — Node.js & Express web API accepting authorized calls with Microsoft Entra ID",
+    "author": "derisen",
+    "scripts": {
+        "start": "node app.js",
+        "dev": "nodemon app.js",
+        "test": "jest --forceExit"
+    },
+    "dependencies": {
+        "express": "5.2.1",
+        "jose": "^5.10.0",
+        "morgan": "1.12.0"
+    },
+    "main": "app.js",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/Azure-Samples/ms-identity-javascript-react-tutorial.git"
+    },
+    "keywords": [
+        "azure-ad",
+        "ms-identity",
+        "node",
+        "api"
+    ],
+    "bugs": {
+        "url": "https://github.com/Azure-Samples/ms-identity-javascript-react-tutorial/issues"
+    },
+    "homepage": "https://github.com/Azure-Samples/ms-identity-javascript-react-tutorial#readme",
+    "devDependencies": {
+        "jest": "^28.1.1",
+        "nodemon": "^2.0.16",
+        "supertest": "^6.2.3"
+    },
+    "jest": {
+        "setupFiles": [
+            "<rootDir>/../config/test-env.js"
+        ]
+    }
 }

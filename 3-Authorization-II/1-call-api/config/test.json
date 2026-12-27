@@ -1,0 +1,46 @@
+{
+    "brand": "Acme",
+    "tenantId": "00000000-0000-4000-8000-000000000001",
+    "sessionCookieDomain": "",
+    "gatewayUrl": "http://localhost:8000",
+    "hub": {
+        "name": "Front Desk",
+        "url": "http://localhost:3900",
+        "clientId": "00000000-0000-4000-8000-000000000002"
+    },
+    "apps": {
+        "titan": {
+            "name": "Orchid",
+            "icon": "🛡️",
+            "colorStart": "#1864ab",
+            "colorEnd": "#0c8599",
+            "rolePrefix": "Orch",
+            "url": "http://localhost:3000",
+            "bffUrl": "http://localhost:6060",
+            "appId": "00000000-0000-4000-8000-000000000011",
+            "bffId": "00000000-0000-4000-8000-000000000021"
+        },
+        "phoenix": {
+            "name": "Maple Leaf",
+            "icon": "🔥",
+            "colorStart": "#d9480f",
+            "colorEnd": "#f76707",
+            "rolePrefix": "Mpl",
+            "url": "http://localhost:4000",
+            "bffUrl": "http://localhost:5050",
+            "appId": "00000000-0000-4000-8000-000000000012",
+            "bffId": "00000000-0000-4000-8000-000000000022"
+        },
+        "falcon": {
+            "name": "Cedar",
+            "icon": "🦅",
+            "colorStart": "#5f3dc4",
+            "colorEnd": "#7048e8",
+            "rolePrefix": "Cdr",
+            "url": "http://localhost:4500",
+            "bffUrl": "http://localhost:7070",
+            "appId": "00000000-0000-4000-8000-000000000013",
+            "bffId": "00000000-0000-4000-8000-000000000023"
+        }
+    }
+}

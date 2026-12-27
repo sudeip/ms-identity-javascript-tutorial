@@ -11,9 +11,13 @@ const { JSDOM, CookieJar, VirtualConsole } = require('jsdom');
 
 const MINUTE = 60 * 1000;
 const STATE = 'a'.repeat(32);
-const PORT = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8').match(/PORT \|\| (\d+)/)[1];
+const { loadConfig, browserScript } = require('../config');
+
+const config = loadConfig();
+const APP_KEY = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8').match(/APP_KEY = '(\w+)'/)[1];
+const PORT = config.apps[APP_KEY].port;
 const ORIGIN = `http://localhost:${PORT}/`;
-const read = (file) => fs.readFileSync(path.join(__dirname, 'public', file), 'utf8');
+const read = (file) => (path.basename(file) === 'config.js' ? browserScript(config, APP_KEY) : fs.readFileSync(path.join(__dirname, 'public', file), 'utf8'));
 
 const windows = [];
 afterEach(() => windows.splice(0).forEach((window) => window.close()));
@@ -25,7 +29,7 @@ const entry = (name, minutes = 60) => ({ accessToken: `${name}-token`, idToken: 
 function openSpoke({ hash = '', cookie, idleMinutes = 0, stored, tab = {}, respond } = {}) {
     const cookieJar = new CookieJar();
     if (cookie) {
-        cookieJar.setCookieSync(`bf_sid=${cookie}`, ORIGIN);
+        cookieJar.setCookieSync(`bf_sid_test=${cookie}`, ORIGIN);
         cookieJar.setCookieSync(`bf_last_active=${Date.now() - idleMinutes * MINUTE}`, ORIGIN);
     }
     const dom = new JSDOM(read('index.html'), { url: ORIGIN + hash, runScripts: 'outside-only', cookieJar, virtualConsole: new VirtualConsole() });
@@ -103,6 +107,13 @@ describe('replies from AuthWeb', () => {
     });
 });
 
+it('shows the names from the settings, and no others', () => {
+    const page = openSpoke({ cookie: 's1', stored: session('s1') });
+    const shown = page.window.document.title + page.window.document.body.textContent;
+    [config.brand, config.hub.name, ...Object.values(config.apps).map((app) => app.name)].forEach((name) => expect(shown).toContain(name));
+    expect(shown).not.toMatch(/titan|phoenix|falcon|blueflames|undefined/i);
+});
+
 describe('while a tab is open', () => {
     it('drops everything and reloads to the signed-out screen when another app signs out', () => {
         const page = openSpoke({ cookie: 's1', stored: session('s1') });
@@ -170,8 +181,8 @@ describe('roles', () => {
     };
 
     it('shows the admin panel only to admins of this app', async () => {
-        expect(await openWithRoles([`${THIS_APP.name}.Admin`])).toBe(true);
-        expect(await openWithRoles([`${THIS_APP.name}.Viewer`])).toBe(false);
+        expect(await openWithRoles([`${THIS_APP.rolePrefix}.Admin`])).toBe(true);
+        expect(await openWithRoles([`${THIS_APP.rolePrefix}.Viewer`])).toBe(false);
         expect(await openWithRoles(['Other.Admin'])).toBe(false);
     });
 });

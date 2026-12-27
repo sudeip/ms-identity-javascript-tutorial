@@ -9,23 +9,16 @@
 const appGradient = `linear-gradient(90deg, ${THIS_APP.colorStart}, ${THIS_APP.colorEnd})`;
 
 document.title = THIS_APP.name;
+fillNames();
 document.getElementById('app-navbar').style.background = appGradient;
 document.getElementById('app-navbar-brand').textContent = `${THIS_APP.icon} ${THIS_APP.name}`;
-document.getElementById('title-div').textContent = `${THIS_APP.name} — a BlueFlames spoke app, secured via AuthWeb Hub`;
-
-document.getElementById('kiosk-note').innerHTML =
-    `${THIS_APP.name} is a genuinely independent app on its own origin (<code>localhost:${THIS_APP.port}</code>) — ` +
-    `it holds no Entra ID configuration of its own at all, only its small app id (<code>${THIS_APP.id}</code>). Every ` +
-    `token comes from <a href="${AUTHWEB_HUB_URL}/" target="_blank">AuthWeb Hub</a>, which owns the one app ` +
-    `registration and every BlueFlames app's scope. One sign-in covers every tab and every BlueFlames app on this device. ` +
-    `<strong>Sign-out (End Shift)</strong> in any of them signs out of all of them, and of Entra ID itself. So does ` +
-    `closing the browser, or 15 minutes without activity in any app.`;
+document.getElementById('hub-link').href = `${AUTHWEB_HUB_URL}/`;
 
 // One "Open <App> App" link per sibling, inserted before the Sign-in button.
 const crossAppLinksEl = document.getElementById('cross-app-links');
 OTHER_APPS.forEach((app) => {
     const link = document.createElement('a');
-    link.href = `http://localhost:${app.port}/`;
+    link.href = `${app.url}/`;
     link.className = 'btn btn-outline-light me-2';
     link.textContent = `${app.icon} Open ${app.name} App →`;
     crossAppLinksEl.appendChild(link);
@@ -33,7 +26,6 @@ OTHER_APPS.forEach((app) => {
 
 // Default (pre-interaction) brand banner + button/tab labels for "this app".
 document.getElementById('brand-icon').textContent = THIS_APP.icon;
-document.getElementById('brand-name').textContent = THIS_APP.name;
 document.getElementById('brand-banner').style.background = appGradient;
 document.getElementById('own-tab-btn').textContent = `${THIS_APP.icon} ${THIS_APP.name}`;
 

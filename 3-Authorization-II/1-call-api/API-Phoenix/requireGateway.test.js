@@ -8,18 +8,22 @@ const AUTHORITY = `http://localhost:${PORT}`;
 const roles = (list) => Buffer.from(JSON.stringify(list)).toString('base64');
 
 let entra;
-let app;
+let server;
 beforeAll(async () => {
     entra = await startFakeEntra({ port: PORT, authority: AUTHORITY });
     Object.assign(config, { issuer: `${AUTHORITY}/v2.0`, jwksUri: `${AUTHORITY}/keys` });
     process.env.PORT = '0';
-    app = require('./app');
+    // One server, on 127.0.0.1 only: otherwise a request can reach another process that has the same port.
+    server = require('./app').listen(0, '127.0.0.1');
 });
-afterAll(() => entra.close());
+afterAll(() => {
+    server.close();
+    entra.close();
+});
 
 const gatewayClaims = { aud: config.audience, azp: config.callerId, roles: [config.callerRole] };
 const call = (claims, headers = {}) =>
-    request(app)
+    request(server)
         .get('/api/me')
         .set({ 'X-User-Id': 'user-1', 'X-User-Roles': roles(['Titan.Viewer']), Authorization: `Bearer ${entra.mint(claims)}`, ...headers });
 
@@ -41,7 +45,7 @@ it.each([
 });
 
 it('refuses a missing token, or one signed by someone else', async () => {
-    expect((await request(app).get('/api/me')).status).toBe(401);
+    expect((await request(server).get('/api/me')).status).toBe(401);
     const { privateKey } = require('crypto').generateKeyPairSync('rsa', { modulusLength: 2048 });
     expect((await call({}, { Authorization: `Bearer ${entra.mint(gatewayClaims, privateKey)}` })).status).toBe(401);
 });

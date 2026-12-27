@@ -62,7 +62,7 @@ async function showProfile(entry) {
     }
 
     const idToken = entry.idToken && decodeJwtParts(entry.idToken);
-    const profile = { name: (idToken && idToken.payload.name) || entry.username || 'BlueFlames user' };
+    const profile = { name: (idToken && idToken.payload.name) || entry.username || 'Signed in' };
     renderProfile(profile);
 
     const token = getCachedToken('graphMe');

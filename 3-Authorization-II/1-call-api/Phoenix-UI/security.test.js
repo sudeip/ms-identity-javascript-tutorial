@@ -14,13 +14,17 @@ const app = require('./server.js');
 
 const STATE = 'a'.repeat(32);
 const SID = 'test-session';
-const PORT = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8').match(/PORT \|\| (\d+)/)[1];
-const read = (file) => fs.readFileSync(path.join(__dirname, 'public', file), 'utf8');
+const { loadConfig, browserScript } = require('../config');
+
+const config = loadConfig();
+const APP_KEY = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8').match(/APP_KEY = '(\w+)'/)[1];
+const PORT = config.apps[APP_KEY].port;
+const read = (file) => (path.basename(file) === 'config.js' ? browserScript(config, APP_KEY) : fs.readFileSync(path.join(__dirname, 'public', file), 'utf8'));
 
 /** Opens the page as if arriving at `hash`, with `pending` as the request this tab last sent. */
 function openSpoke({ hash = '', pending } = {}) {
     const cookieJar = new CookieJar();
-    cookieJar.setCookieSync(`bf_sid=${SID}`, `http://localhost:${PORT}/`);
+    cookieJar.setCookieSync(`bf_sid_test=${SID}`, `http://localhost:${PORT}/`);
     cookieJar.setCookieSync(`bf_last_active=${Date.now()}`, `http://localhost:${PORT}/`);
     // The silent VirtualConsole hides jsdom's "navigation not implemented" notices.
     const dom = new JSDOM(read('index.html'), {

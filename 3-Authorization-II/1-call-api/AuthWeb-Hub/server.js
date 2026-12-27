@@ -2,7 +2,10 @@ const express = require('express');
 const morgan = require('morgan');
 const path = require('path');
 
-const DEFAULT_PORT = process.env.PORT || 3900;
+const { loadConfig, browserScript } = require('../config');
+
+const config = loadConfig();
+const port = process.env.PORT || config.hub.port;
 
 // initialize express.
 const app = express();
@@ -31,6 +34,12 @@ app.use((req, res, next) => {
     next();
 });
 
+// This environment's names, URLs and Entra IDs (config/). None of these are secret.
+app.get('/config.js', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.type('application/javascript').send(browserScript(config, null));
+});
+
 // Setup app folders.
 // no-store: this is an actively-edited demo — without this, a browser tab
 // left open across edits can silently keep serving a stale cached
@@ -52,8 +61,8 @@ app.get('/', (req, res) => {
     res.sendFile(path.join(__dirname + '/public/index.html'));
 });
 
-app.listen(DEFAULT_PORT, () => {
-    console.log(`AuthWeb Hub listening on port ${DEFAULT_PORT}!`);
+app.listen(port, () => {
+    console.log(`${config.hub.name} listening on port ${port} (${config.environment})`);
 });
 
 module.exports = app;

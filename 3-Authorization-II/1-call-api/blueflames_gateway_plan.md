@@ -107,12 +107,12 @@ Start with app tokens. Use on-behalf-of for an API that must verify the user its
 
 All three plugins require Kong Enterprise. Minimum versions: Upstream OAuth 3.8, Datakit 3.11, on-behalf-of 3.16.
 
-The config is in `kong/kong.yaml`, and `kong/docker-compose.yml` runs it locally. Things learned from running it:
+The config is built by `kong/kong-config.js` from the environment file in `config/`, and `node kong/compose.js up` runs it locally. Things learned from running it:
 
 - **Roles arrive Base64-encoded.** Kong sends a list claim as Base64-encoded JSON, so `X-User-Roles` must be decoded.
 - **Rate limits belong in Kong.** Every call reaches the BFF from Kong's address, so a per-IP limit there would be shared by all users. Kong limits each user to 100 calls a minute; adjust to suit.
 - **Set `route_match_calculation` to `strict`.** Kong warns that the default can match the wrong route and so skip its security plugins.
-- **Routes are HTTPS-only by default in 3.16.** The local config also allows HTTP. Remove that in real environments.
+- **Routes are HTTPS-only by default in 3.16.** The config also allows HTTP, but only when `gatewayUrl` is not HTTPS.
 - **Licence:** 3.16 runs this config without one and logs a warning, but Kong says a future release will not.
 
 For real environments, keep the credential in a proper vault such as Azure Key Vault rather than an environment variable. Upstream OAuth also supports `private_key_jwt`, which avoids shared secrets.
@@ -153,7 +153,7 @@ Do Phase 1 of the v2 plan (security fixes) first. The gateway can then be built 
 - [ ] Real sign-in test for both.
 - [ ] Block network access to the BFFs except from Kong.
 
-Each app is written out in full in `kong.yaml` rather than generated from a template. A template that missed an override would quietly give one app another app's audience. The tests check that every app refuses the others' tokens.
+Every app's Kong settings come from one function, `kong/kong-config.js`, so they cannot drift apart. Startup fails if an ID is used twice, and the tests check that every app refuses the others' tokens.
 
 ### Phase D: Permissions, then shared APIs
 - [ ] Migrate DB permissions as described above, then retire the edge service's token swap.

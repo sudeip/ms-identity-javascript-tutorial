@@ -11,15 +11,18 @@ const request = require('supertest');
 const { JSDOM } = require('jsdom');
 const app = require('./server.js');
 
+const { loadConfig, browserScript } = require('../config');
+
+const config = loadConfig();
 const STATE = 'a'.repeat(32);
-const read = (file) => fs.readFileSync(path.join(__dirname, 'public', file), 'utf8');
+const read = (file) => (path.basename(file) === 'config.js' ? browserScript(config, null) : fs.readFileSync(path.join(__dirname, 'public', file), 'utf8'));
 
 function openHub(query) {
     const dom = new JSDOM(read('index.html'), { url: `http://localhost:3900/${query}`, runScripts: 'outside-only' });
     const context = dom.getInternalVMContext();
     dom.window.console.error = () => {};
     const run = (code) => vm.runInContext(code, context);
-    ['apps.js', 'authConfig.js', 'claimUtils.js', 'session.js', 'broker.js'].forEach((file) => run(read(file)));
+    ['config.js', 'apps.js', 'authConfig.js', 'claimUtils.js', 'session.js', 'broker.js'].forEach((file) => run(read(file)));
     return { window: dom.window, run };
 }
 

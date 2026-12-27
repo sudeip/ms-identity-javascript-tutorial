@@ -25,13 +25,10 @@ describe('Sanitize index page', () => {
 });
 
 describe('Sanitize spoke configuration', () => {
-    beforeAll(() => {
-        global.AUTHWEB_HUB_URL = require('./public/authConfig.js').AUTHWEB_HUB_URL;
-    });
-
-    it('should point at AuthWeb Hub, not embed any Entra ID credentials', () => {
-        expect(AUTHWEB_HUB_URL).toBeDefined();
-        expect(AUTHWEB_HUB_URL).toMatch(/^https?:\/\//);
+    it('should send the page no Entra ID configuration', async () => {
+        const { text } = await request(app).get('/config.js').expect(200);
+        expect(text).toContain('"hub"');
+        expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-|entra|clientId|secret/i);
     });
 });
 

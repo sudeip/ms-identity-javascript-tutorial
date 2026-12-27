@@ -1,0 +1,46 @@
+{
+    "brand": "My Company",
+    "tenantId": "",
+    "sessionCookieDomain": "",
+    "gatewayUrl": "http://localhost:8000",
+    "hub": {
+        "name": "Sign-in Hub",
+        "url": "http://localhost:3900",
+        "clientId": ""
+    },
+    "apps": {
+        "titan": {
+            "name": "App One",
+            "icon": "🛡️",
+            "colorStart": "#1864ab",
+            "colorEnd": "#0c8599",
+            "rolePrefix": "AppOne",
+            "url": "http://localhost:3000",
+            "bffUrl": "http://localhost:6060",
+            "appId": "",
+            "bffId": ""
+        },
+        "phoenix": {
+            "name": "App Two",
+            "icon": "🔥",
+            "colorStart": "#d9480f",
+            "colorEnd": "#f76707",
+            "rolePrefix": "AppTwo",
+            "url": "http://localhost:4000",
+            "bffUrl": "http://localhost:5050",
+            "appId": "",
+            "bffId": ""
+        },
+        "falcon": {
+            "name": "App Three",
+            "icon": "🦅",
+            "colorStart": "#5f3dc4",
+            "colorEnd": "#7048e8",
+            "rolePrefix": "AppThree",
+            "url": "http://localhost:4500",
+            "bffUrl": "http://localhost:7070",
+            "appId": "",
+            "bffId": ""
+        }
+    }
+}

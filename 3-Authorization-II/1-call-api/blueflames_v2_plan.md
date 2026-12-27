@@ -112,7 +112,7 @@ The hub returns the Graph token alongside the app's token. The spoke calls Graph
 
 Still to test: one real sign-in with an Entra account, including a Graph request.
 
-When deploying, set each app's real origin in `allowedReturnOrigins` (hub `authConfig.js`), and its API origin in `API_ORIGIN` (each spoke's `server.js`). The hub and spokes must be released together, because the hub now rejects requests without `app` and `state`.
+When deploying, set the real URLs of the hub, apps and gateway in the environment file (`config/`). The hub's allowed return addresses and each app's Content Security Policy come from it. The hub and spokes must be released together, because the hub now rejects requests without `app` and `state`.
 
 ### Phase 2: Hub session (done, except the MSAL upgrade)
 - [x] New `session.js`: creates, reads and deletes `bf_sid`; reads and updates `bf_last_active`; watches for changes. Has no hub-specific code, so spokes can use the same file.
@@ -124,7 +124,7 @@ When deploying, set each app's real origin in `allowedReturnOrigins` (hub `authC
 
 **Deploy the hub and spokes together.** Phases 2 and 3 depend on each other.
 
-When deploying, set `SESSION_COOKIE_DOMAIN` in every copy of `session.js` to the shared parent domain.
+When deploying, set `sessionCookieDomain` in the environment file (`config/`) to the shared parent domain. The cookie's full name is `bf_sid_<environment>`, so switching tenant on one machine starts signed out.
 
 ### Phase 3: Spoke session (done, except packaging)
 - [x] Load `session.js` in each spoke.
